@@ -59,6 +59,10 @@ pub(super) enum Kind {
     Free,
 }
 
+/// A dependent vowel may reshape its consonant. The sign keeps its
+/// own path and source index.
+type VowelForm = fn(char, char) -> Option<(Glyph, &'static [Part])>;
+
 pub(super) struct Script {
     pub headline: bool,
     /// Whether a dead consonant with a stem loses it before the next one.
@@ -69,6 +73,7 @@ pub(super) struct Script {
     /// Independent vowels written as another vowel plus signs.
     pub compose: fn(char) -> Composition,
     pub sign: fn(char) -> Option<&'static [Part]>,
+    pub vowel_form: Option<VowelForm>,
     pub ligature: fn(char, char) -> Option<Glyph>,
     pub virama: &'static [Part],
     pub nukta: &'static [Part],
@@ -245,8 +250,18 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
                 viramas.pop();
             }
         }
-        for &(c, at) in &signs {
-            parts.push(((s.sign)(c).ok_or(unsupported(c))?, at));
+        // Only a live final consonant can take a contextual vowel.
+        let form = s
+            .vowel_form
+            .filter(|_| dead.is_none())
+            .and_then(|get| get(cluster.last()?.0, signs.first()?.0));
+        for (i, &(c, at)) in signs.iter().enumerate() {
+            let sign = form
+                .filter(|_| i == 0)
+                .map(|(_, sign)| sign)
+                .or_else(|| (s.sign)(c))
+                .ok_or(unsupported(c))?;
+            parts.push((sign, at));
         }
         if segment.is_none() {
             segment = Some((x, u.at));
@@ -297,7 +312,11 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
                     continue;
                 }
             }
-            let glyph = (s.glyph)(c).ok_or(unsupported(c))?;
+            let glyph = form
+                .filter(|_| live)
+                .map(|(glyph, _)| glyph)
+                .or_else(|| (s.glyph)(c))
+                .ok_or(unsupported(c))?;
             let half = !live && s.half_forms && glyph.stem.is_some();
             draw_base(&mut ink, &glyph, at, x, !half);
             let b = Base { x, glyph };

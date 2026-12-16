@@ -11,6 +11,7 @@ pub(in crate::scripts) static SCRIPT: Script = Script {
     glyph,
     compose,
     sign,
+    vowel_form: None,
     ligature,
     virama: &[(Below, 0., "0 11 -3 14.5")],
     nukta: &[(BelowCentre, 0., "0 15 0.3 15.3")],

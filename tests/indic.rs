@@ -172,3 +172,34 @@ fn nukta_forms_and_errors() {
     render("Hindi हिन्दी 2026");
     render("नमस्ते مرحبا");
 }
+
+#[test]
+fn tamil_vowel_forms_keep_the_signs_ink() {
+    for base in "கஙசஞடணதநபமயரலவழளறனஜஷஸஹ".chars() {
+        for vowel in ['ி', 'ீ', 'ு', 'ூ'] {
+            let g = render(&format!("{base}{vowel}"));
+            assert!(ink(&g, 0).last().unwrap() < &ink(&g, 1)[0]);
+        }
+    }
+
+    // Short u wraps around ka but simply lengthens the upright on pa.
+    let ku = render("கு");
+    let pu = render("பு");
+    let span = |g: &Gesture, letter| {
+        let xs = g.points.iter().filter(|p| p.letter == letter).map(|p| p.x);
+        xs.clone().fold(f64::MIN, f64::max) - xs.fold(f64::MAX, f64::min)
+    };
+    assert!(span(&ku, 1) > span(&ku, 0));
+    assert!(span(&pu, 1) < span(&pu, 0) / 3.);
+    assert!(width(&render("கூ")) > width(&ku));
+    // Grantha letters use the generic post-base hook.
+    let ju = render("ஜு");
+    assert!(mean(&ju, &ink(&ju, 1), |p| p.x) > mean(&ju, &ink(&ju, 0), |p| p.x));
+
+    // The vowel belongs to the second ka. The first retains its pulli.
+    let kku = render("க்கு");
+    assert!(mean(&kku, &ink(&kku, 1), |p| p.y) < mean(&kku, &ink(&kku, 0), |p| p.y));
+    for (index, single, letter) in [(0, &render("க"), 0), (2, &ku, 0), (3, &ku, 1)] {
+        assert!((span(&kku, index) - span(single, letter)).abs() < 0.04);
+    }
+}
