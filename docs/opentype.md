@@ -64,13 +64,7 @@ Reuse the parsed font between runs. Cluster and letter indices count Unicode sca
 
 This is a local [custom OpenType table](https://learn.microsoft.com/en-us/typography/opentype/spec/otff#font-tables). The tag and layout are experimental. A conventional font alone cannot tell us when its designer would lift a pen. Even [animated SVG glyphs](https://learn.microsoft.com/en-us/typography/opentype/spec/svg) need an explicit mapping to recover letter-level movement from an animation.
 
-All fields are big-endian and packed without internal padding.
-
-- The header contains the version (u16, 1 or 2) and record count (u16, 1–512).
-- Each record contains a unique nonzero glyph ID (u16), component count (u16, 1–8), then the components in source order.
-- Each component contains a source scalar (u32), body point count (u16, 2–1024), mark count (u16, 0–4), body polyline, then one pair of endpoints per mark. Space has zero points and zero marks.
-- Version 2 appends an extra stroke count (u16, 0–7) to each component. Each extra stroke starts with a point count (u16, at least 2) followed by its polyline. These strokes belong to the body and are drawn immediately. The body and its extra strokes share a 1,024-point limit. Spaces have no extra strokes. Version 1 omits this field.
-- Each point stores signed x and y (i16 each) relative to the glyph origin, positive y up, bounded to two em on each axis.
+The binary layout, its meaning and the checks performed by the reader are specified in [ICgs: a gesture table for OpenType fonts](icgs.md). In short, each record associates a glyph ID with one component per source character: a body stroke, up to seven extra strokes in version 2, and up to four mark segments, in font units relative to the glyph origin.
 
 Use trusted, single-face fonts up to 4 MiB. Subsetting or renumbering glyphs requires regenerating the table. The reader rejects missing tables, invalid records, unsupported text and mismatches between shaped clusters and source components. It never silently skips an unsupported character. The caller can keep using ordinary text on error.
 

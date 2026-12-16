@@ -54,7 +54,7 @@ Capitals default to ornate except for Écriture A and B and their aliases, which
 
 Optional `liga` combines li. When ornate forms are included, `ss01` selects them throughout. The legacy `--ornate false` switch omits them entirely. A school hand with `print_capitals` keeps its own print proportions in plain forms. Explicit ornate and word modes allow ornate forms even in those hands. The `ss02` and `ss03` sets vary e, m, n, o and l in their contextual forms. Select stylistic sets in the consuming app. GPOS `kern` adds space after t before capitals and spaces.
 
-Enable `gestures` for [ICgs v2](opentype.md). This retains the reader's 512-record limit, with up to two em per coordinate. Excessively wide or tall gestures return an error. Replay uses a trusted original font and the reader's own mark schedule, speed and pressure. Timing choices alone need not change static ink. Subsetting or renumbering invalidates the records.
+Enable `gestures` to embed an [ICgs version 2](icgs.md) table. This retains the reader's 512-record limit, with up to two em per coordinate. Excessively wide or tall gestures return an error. Replay uses a trusted original font and the reader's own mark schedule, speed and pressure. Timing choices alone need not change static ink. Subsetting or renumbering invalidates the records.
 
 Fixed timestamps, ordered lookups and seeded paths give repeatable bytes on the same build. Floating-point curve sampling can differ between targets, so tests check structure across presets and compare repeated builds locally.
 
