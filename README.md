@@ -18,6 +18,10 @@ python3 examples/preview.py 'Il était une fois' --slant 0.04 --variation 0.5 \
 
 The script saves a PNG and an animated GIF. Use `--still` to skip the animation. The renderer samples elapsed time and interpolates the tip between points. GIF delays are rounded to 10 ms and the last frame holds for one second. Long previews use a lower frame rate.
 
+## OpenType gesture study
+
+The optional `opentype` feature uses HarfRust for glyph placement and the InkCommons pen for motion. Try the [offline comparison](docs/opentype.md) to toggle the `li` ligature and change when the pen adds dots, crossbars and accents. This experiment requires Rust 1.85+ and a specially prepared font. The normal writing engine and Python interface are unchanged.
+
 ## Experimental writing systems
 
 [Try 16 interactive examples](https://inkcommons.github.io/cursive/writing-systems/) or build the offline study below.

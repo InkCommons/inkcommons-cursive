@@ -175,7 +175,7 @@ impl Pen {
         }
     }
 
-    fn finish_marks(&mut self, pending: &mut Vec<(u32, Point, Point)>) {
+    pub(crate) fn finish_marks(&mut self, pending: &mut Vec<(u32, Point, Point)>) {
         let mut previous = None;
         for (letter, a, b) in pending.drain(..) {
             if previous != Some((letter, a)) {

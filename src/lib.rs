@@ -12,6 +12,8 @@ mod hands;
 mod handwriting;
 pub use hands::FrenchHand;
 mod letters;
+#[cfg(feature = "opentype")]
+pub mod opentype;
 mod symbols;
 mod writer;
 pub use writer::{Crossbar, HandPosition, Handedness, Writer};

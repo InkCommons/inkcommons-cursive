@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InkCommons • From glyphs to gestures</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#212822;--paper:#f8f6ef;--accent:#ac3823;--rule:#d8d6ca}
+body{margin:0 auto;padding:4vh 5vw;max-width:1180px;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,.row,.controls,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding-bottom:14px;border-bottom:1px solid var(--ink)}
+strong,h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.04}
+strong{font-size:26px;letter-spacing:-.04em}
+strong:before{content:"";display:inline-block;background:var(--accent);width:15px;height:15px;border-radius:50%;margin-right:10px}
+h1{font-size:clamp(38px,6vw,72px);letter-spacing:-.05em;margin:36px 0 12px}
+h2{font-size:26px;margin:0}
+small,footer,.tag{font:12px/1.5 ui-monospace,monospace;letter-spacing:.055em;text-transform:uppercase}
+p{margin:0 0 24px;color:#565c54}
+.controls{justify-content:flex-start;gap:16px 34px;border-top:1px solid var(--rule);padding:16px 0}
+label{display:flex;align-items:center;gap:10px;font-size:15px}
+select,button{font:inherit;color:inherit;padding:6px 12px;border:1px solid #b9b9af;border-radius:5px;background:#fffefa;cursor:pointer}
+input{accent-color:var(--accent);margin:0;cursor:pointer}
+input[type=checkbox]{width:17px;height:17px}
+main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--rule);background:#fffefa}
+section{padding:22px;display:flex;flex-direction:column}
+section+section{border-left:1px solid var(--rule)}
+.tag{color:var(--accent)}
+canvas{display:block;width:100%;height:238px;margin:8px 0}
+.details{display:flex;gap:5px;flex-wrap:wrap;font:14px/1.5 ui-monospace,monospace;min-height:32px}
+.details span{padding:4px 8px;background:#efeee6;border-radius:4px}
+.details span.active{background:#ffdfd0;color:#89280e}
+.playback{display:flex;gap:18px;align-items:center;padding:18px 0}
+button{color:white;background:var(--ink);border:0;width:105px;padding:10px 0}
+button:hover{background:#364d41}
+input[type=range]{min-width:40px;flex:1}
+output{font:14px ui-monospace,monospace}
+footer{padding-top:12px;border-top:1px solid var(--rule);color:#68695e}
+@media(max-width:740px){
+ main{grid-template-columns:1fr}section{padding:14px}section+section{border-left:none;border-top:1px solid var(--rule)}
+ canvas{height:150px}h1{margin-top:20px}.playback{gap:8px}button{width:80px}output{font-size:12px}
+}
+</style>
+<header><strong>InkCommons</strong><small>Research notebook / 01</small></header>
+<h1>From glyphs to gestures</h1>
+<p>Switch the <i>li</i> ligature on and off. Then change when the pen dots the <i>i</i> and crosses the <i>t</i>.</p>
+<div class="controls">
+  <label>Text <select id="sample"><option>lit</option><option>elle lit</option><option>été lit</option><option>lit elle</option><option>lire</option><option>mille</option></select></label>
+  <label><input id="liga" type="checkbox" checked>Use the li ligature</label>
+  <label>Place marks <select id="timing"><option value="word">After each word</option><option value="letter">After each letter</option></select></label>
+</div>
+<main>
+  <section>
+    <div class="row"><h2>OpenType</h2><span class="tag" id="count"></span></div>
+    <canvas id="type" role="img" aria-label="Static font outlines"></canvas>
+    <div class="details" id="glyphs" aria-label="HarfRust glyph IDs"></div>
+  </section>
+  <section>
+    <div class="row"><h2>InkCommons</h2><span class="tag" id="strokes"></span></div>
+    <canvas id="ink" role="img" aria-label="Pen trajectory with simulated pressure"></canvas>
+    <div class="details" id="steps" aria-label="Pen strokes"></div>
+  </section>
+</main>
+<div class="playback">
+  <button id="play" disabled>Replay</button>
+  <input id="seek" aria-label="Pen time" type="range" min="0" max="1" value="1" step="any">
+  <output id="clock" aria-live="off"></output>
+</div>
+<footer><span>InkCommons Study · HarfRust + Rust / Wasm</span><span>Simulated pressure and time</span></footer>
+<script type="module">
+const el = id => document.getElementById(id);
+const bytes = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+const face = new FontFace('InkStudy', bytes('@@FONT@@'));
+const wasm = WebAssembly.instantiate(bytes('@@WASM@@'));
+const play = el('play'), seek = el('seek'), sample = el('sample');
+let api, points, width, starts, frame, time, duration, pieces;
+
+function context(id) {
+  const canvas = el(id);
+  const ratio = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const scale = Math.min(h / 1.55, (w - 30) / width);
+  const x = (w - width * scale) / 2, y = (h + 1.14 * scale) / 2;
+  canvas.width = Math.round(w * ratio);
+  canvas.height = Math.round(h * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  ctx.strokeStyle = '#e5e3d8';
+  for (const level of [0, -.42, -1.17]) {
+    const at = Math.round(y + level * scale) + .5;
+    ctx.beginPath(); ctx.moveTo(0, at); ctx.lineTo(w, at); ctx.stroke();
+  }
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  return ctx;
+}
+
+function redraw() {
+  const ctx = context('type');
+  ctx.fillStyle = '#212822';
+  ctx.font = '100px InkStudy';
+  ctx.scale(.01, .01);
+  // Shape each cluster in isolation and place it at HarfRust's origin.
+  // This keeps the browser from applying a second round of pair kerning.
+  for (const [piece, origin] of pieces) ctx.fillText(piece, 100 * origin, 0);
+  draw(time);
+}
+
+function draw(ms) {
+  time = ms;
+  seek.value = ms;
+  el('clock').value = (ms / 1000).toFixed(2) + ' / ' + (duration / 1000).toFixed(2) + ' s';
+  const ctx = context('ink');
+  ctx.strokeStyle = '#212822';
+  ctx.lineCap = 'round';
+  let x = points[0][0], y = points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay, pressure, start] = points[i-1];
+    const [bx, by, p, end, down] = points[i];
+    const fraction = Math.min(1, (ms - start) / (end - start));
+    x = ax + fraction * (bx - ax);
+    y = ay + fraction * (by - ay);
+    if (down) {
+      ctx.lineWidth = .006 + .024 * (p + pressure);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(x, y); ctx.stroke();
+    }
+    if (ms <= end) break;
+  }
+  if (ms < duration) {
+    ctx.fillStyle = '#ac3823';
+    ctx.beginPath(); ctx.arc(x, y, .036, 0, Math.PI * 2); ctx.fill();
+  }
+  starts.forEach((start, i) => el('steps').children[i].classList.toggle('active',
+    ms >= start && ms < (starts[i+1] ?? duration)));
+}
+
+function stop() {
+  cancelAnimationFrame(frame);
+  frame = null;
+  play.textContent = time === duration ? 'Replay' : 'Play';
+}
+function run() {
+  const zero = performance.now() - (time === duration ? 0 : time);
+  function tick(now) {
+    draw(Math.min(duration, Math.max(0, now - zero)));
+    if (time === duration) stop();
+    else frame = requestAnimationFrame(tick);
+  }
+  play.textContent = 'Pause';
+  frame = requestAnimationFrame(tick);
+}
+
+function chip(parent, label) {
+  const span = document.createElement('span');
+  span.textContent = label;
+  el(parent).append(span);
+}
+
+function layout(animate) {
+  stop();
+  const text = sample.value;
+  const liga = el('liga').checked;
+  const input = new TextEncoder().encode(text);
+  new Uint8Array(api.memory.buffer, api.input(), input.length).set(input);
+  const n = api.write(input.length, liga, el('timing').value === 'word');
+  if (!n) throw new Error('Unsupported text');
+  const data = new Float64Array(api.memory.buffer, api.points(), n * 6);
+  points = Array.from({length:n}, (_, i) => data.subarray(i * 6, i * 6 + 6));
+  const count = api.glyph_count();
+  const glyphs = new Int32Array(api.memory.buffer, api.glyphs(), count * 3);
+  el('count').textContent = count + ' glyphs';
+  el('glyphs').replaceChildren();
+  width = 0;
+  pieces = [];
+  for (let i = 0; i < glyphs.length; i += 3) {
+    const piece = text.slice(glyphs[i+1], glyphs[i+4]);
+    pieces.push([piece, width]);
+    chip('glyphs', (piece === ' ' ? '␣' : piece) + ' · ' + glyphs[i]);
+    width += glyphs[i+2] / 2048;
+  }
+  el('steps').replaceChildren();
+  starts = [];
+  let previous = -1;
+  for (const [, , , ms, down, index] of points) {
+    if (!down) {
+      const mark = index <= previous && {i:'dot', t:'bar', é:'accent'}[text[index]];
+      chip('steps', mark || 'body');
+      starts.push(ms);
+    }
+    previous = Math.max(previous, index);
+  }
+  el('strokes').textContent = starts.length + (starts.length === 1 ? ' stroke' : ' strokes');
+  seek.max = time = duration = points.at(-1)[3];
+  redraw();
+  stop();
+  if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) run();
+}
+
+try {
+  document.fonts.add(await face.load());
+  api = (await wasm).instance.exports;
+  layout(false);
+  play.disabled = false;
+  play.onclick = () => frame ? stop() : run();
+  seek.oninput = () => { draw(seek.valueAsNumber); stop(); };
+  for (const id of ['sample','liga','timing']) el(id).onchange = () => layout(true);
+  window.addEventListener('resize', redraw);
+} catch (error) {
+  el('clock').value = 'Study unavailable';
+  throw error;
+}
+</script>
+</html>
