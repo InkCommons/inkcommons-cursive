@@ -1,6 +1,6 @@
 use super::{
     paths::{Drawing, Entry, Form},
-    FontParams,
+    Capitals, FontParams,
 };
 use crate::letters;
 use std::collections::BTreeMap;
@@ -155,22 +155,39 @@ impl FontParams {
                 SubstitutionLookup::Ligature(Lookup::new(LookupFlag::empty(), vec![sub])),
             );
         }
-        if self.ornate && !(self.school_forms && self.school.print_capitals) {
-            let mut map = Substitutions::new();
+        let print_only =
+            self.school_forms && self.school.print_capitals && self.capitals == Capitals::Plain;
+        if self.ornate && !print_only {
+            let mut ornate = Substitutions::new();
             for ch in UPPER.chars() {
-                map.insert(
-                    cmap[&ch],
-                    add(
-                        &mut glyphs,
-                        self,
-                        Form {
-                            ornate: true,
-                            ..Form::new(ch)
-                        },
-                    )?,
-                );
+                let plain = cmap[&ch];
+                let decorated = add(
+                    &mut glyphs,
+                    self,
+                    Form {
+                        ornate: true,
+                        ..Form::new(ch)
+                    },
+                )?;
+                ornate.insert(plain, decorated);
+                if self.capitals != Capitals::Plain {
+                    cmap.insert(ch, decorated);
+                }
             }
-            rules.single(Some(b"ss01"), map);
+            if self.capitals == Capitals::Word {
+                // Starting ornate also handles the very first glyph in a run.
+                // Include both capital forms and li, already substituted by liga.
+                let inside = glyphs
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (form, _))| form.ch.is_alphanumeric())
+                    .map(|(i, _)| Id::new(i as u16 + 1))
+                    .collect();
+                let plain = ornate.iter().map(|(&a, &b)| (b, a)).collect();
+                rules.contextual(plain, inside, false);
+            }
+            // An explicit ss01 request can still select all ornate capitals.
+            rules.single(Some(b"ss01"), ornate);
         }
         // The cmap starts at a lift, with a terminal exit. First switch to
         // outgoing forms before lowercase. Then choose the incoming stroke

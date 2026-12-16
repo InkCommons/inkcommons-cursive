@@ -4,7 +4,7 @@ Use Rust 1.88+ with the optional `font` feature. The writer works in memory on n
 
 ```sh
 cargo run --locked --release --features font --example make_font -- \
-  --preset ecole --out ecole.ttf --slant 0.1 --family "My notebook"
+  --preset ecole --capitals word --out ecole.ttf --slant 0.1 --family "My notebook"
 cargo test --locked --release --features font,opentype --test font
 cargo build --locked --release --no-default-features --features font --target wasm32-unknown-unknown
 ```
@@ -40,6 +40,7 @@ Pass `v=1&preset=ecole&slant=0.1&family=My+Notebook` to `from_query`. The preset
 | variation, seed, speed | Variation 0–2, unsigned 32-bit seed, speed 0.1–5 |
 | word_spacing, letter_spacing, join_height | Space 0.1–2 em, tracking −0.04–0.3 em and high join 0.4–1 x-heights. Leave tracking at zero for continuous ink. |
 | x_height, ascender, descender | Body ratio 0.22–0.52, line ascent 0.6–2.6 and positive depth 0.2–2.2 em. Allow extra room for tall loops and accented capitals. |
+| capitals | Default uppercase forms in the font, one of `ornate`, `plain` or `word` |
 | ligatures, ornate, alternates, kerning, gestures | Include optional OpenType lookups and experimental gesture data |
 | family, style | Printable names of 1–48 characters each |
 
@@ -49,7 +50,9 @@ The planner draws an isolated letter or probes it between neighbours. A precedin
 
 The cmap covers the 155 French study characters including precomposed accents, digits, punctuation, currency and four spaces. Each lowercase default starts after a lift and ends a word. Enable contextual alternates (`calt`) for medial forms and incoming joins. The previous glyph's exit selects the next entry, including after substitutions. École restarts round letters and Écriture B stops after f, g, j and y. Fixed classes approximate the engine's per-neighbour tangents and overlap before bowls. Wider tracking can separate strokes. Extreme combinations may collide. Unsupported scripts and arbitrary combining marks need a fallback.
 
-Optional `liga` combines li. The `ss01` set supplies ornate capitals unless print capitals are enforced. The `ss02` and `ss03` sets vary e, m, n, o and l in their contextual forms. Select stylistic sets in the consuming app. GPOS `kern` adds space after t before capitals and spaces.
+Capitals default to ornate except for Écriture A and B and their aliases, which use plain capitals. Choose `--capitals word` to decorate only uppercase letters that start words. In **PARIS**, only the P is ornate. In **l’École**, the apostrophe starts a new word. The cmap supplies ornate capitals and `calt` substitutes plain forms after letters, digits and the li ligature. Applications that disable `calt` show all ornate capitals in this mode. The choice never changes letter case.
+
+Optional `liga` combines li. When ornate forms are included, `ss01` selects them throughout. The legacy `--ornate false` switch omits them entirely. A school hand with `print_capitals` keeps its own print proportions in plain forms. Explicit ornate and word modes allow ornate forms even in those hands. The `ss02` and `ss03` sets vary e, m, n, o and l in their contextual forms. Select stylistic sets in the consuming app. GPOS `kern` adds space after t before capitals and spaces.
 
 Enable `gestures` for [ICgs v2](opentype.md). This retains the reader's 512-record limit, with up to two em per coordinate. Excessively wide or tall gestures return an error. Replay uses a trusted original font and the reader's own mark schedule, speed and pressure. Timing choices alone need not change static ink. Subsetting or renumbering invalidates the records.
 

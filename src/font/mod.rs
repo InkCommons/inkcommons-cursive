@@ -4,7 +4,7 @@ mod outline;
 mod params;
 mod paths;
 
-pub use params::{FontParams, PRESETS};
+pub use params::{Capitals, FontParams, PRESETS};
 const EM: f64 = 2048.;
 
 use kurbo::BezPath;

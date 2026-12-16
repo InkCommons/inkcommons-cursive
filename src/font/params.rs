@@ -24,6 +24,15 @@ pub const PRESETS: &[&str] = &[
     "wide",
 ];
 
+/// Capital forms used by the installed font, without selecting a stylistic set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capitals {
+    Plain,
+    Ornate,
+    /// Use plain capitals after an alphanumeric character via OpenType calt.
+    Word,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct FontParams {
     pub hand: FrenchHand,
@@ -42,6 +51,8 @@ pub struct FontParams {
     pub descender: f64,
     pub letter_spacing: f64,
     pub ligatures: bool,
+    pub capitals: Capitals,
+    /// Allow ornate outlines, including the optional ss01 set.
     pub ornate: bool,
     pub alternates: bool,
     pub kerning: bool,
@@ -103,6 +114,11 @@ impl FontParams {
             descender: 0.76,
             letter_spacing: 0.,
             ligatures: true,
+            capitals: if school.is_some_and(|s| s.print_capitals) {
+                Capitals::Plain
+            } else {
+                Capitals::Ornate
+            },
             ornate: true,
             alternates: true,
             kerning: true,
@@ -206,7 +222,7 @@ impl FontParams {
         }
         fields!(self: hand, school_forms, weight, nib_angle, contrast, letter_width, join_height, seed);
         fields!(self: x_height, ascender, descender, letter_spacing);
-        fields!(self: ligatures, ornate, alternates, kerning, gestures, family, style);
+        fields!(self: ligatures, capitals, ornate, alternates, kerning, gestures, family, style);
         let pen = &mut self.pen;
         fields!(pen: width, slant, variation, speed, word_spacing, pressure_min, pressure_max);
         let school = &mut self.school;
@@ -294,6 +310,7 @@ macro_rules! choices { ($ty:ty: $($v:ident => $s:literal),+) => {
         fn show(&self)->String{match self {$(Self::$v=>$s,)+}.into()}
     }
 }; }
+choices!(Capitals: Plain=>"plain",Ornate=>"ornate",Word=>"word");
 choices!(LeadIn: Baseline=>"baseline",MidHeight=>"mid",None=>"none");
 choices!(EForm: Looped=>"looped",Broken=>"broken");
 choices!(RForm: Cursive=>"cursive",Script=>"script");
