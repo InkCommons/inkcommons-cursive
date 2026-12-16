@@ -50,3 +50,5 @@ points = layout_text('InkCommons', seed=7, options=style)
 The Rust equivalent is `layout_text_with_options(text, seed, &options)`. The older `layout_text(text, seed)` remains available with defaults. The seed makes variation reproducible; variation 0 removes the random per-letter variation. Preview flags have matching names, for example `--slant 0.15 --speed 1.2`. The GIF uses generated times, rounded to GIF frame precision.
 
 These controls do not yet choose a writing tradition, change individual letter shapes, or make the study a convincing cursive hand. Pressure and timing are synthetic; the pen rendering does not model a physical nib. Only the currently implemented character subset is supported.
+
+The [French school-cursive study](docs/french-school-study.md) records which recommendations are reflected in the current trajectories and which are not yet implemented.

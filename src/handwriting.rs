@@ -96,11 +96,13 @@ pub fn layout_text_with_options(
     let mut time = 0.0;
     let mut last = (0.0, 0.0);
     let mut pen_is_down = false;
+    let mut previous_was_o = false;
     for (index, ch) in text.chars().enumerate() {
         if ch == ' ' {
             cursor_x += options.word_spacing;
             baseline = 0.0;
             pen_is_down = false;
+            previous_was_o = false;
             continue;
         }
         // This provisional capital begins at its upper right.
@@ -134,7 +136,10 @@ pub fn layout_text_with_options(
             });
         }
         last = start;
-        for c in curves {
+        // After the high exit of o, enter the first downstroke directly.
+        // Repeating the baseline entry would create a dip and a second ascent.
+        let skip_entry = previous_was_o && pen_is_down && matches!(ch, 'm' | 'n');
+        for c in curves.iter().skip(usize::from(skip_entry)) {
             let p0 = last;
             let p1 = (cursor_x + c.0 * stretch, target_baseline + c.1 * height);
             let p2 = (cursor_x + c.2 * stretch, target_baseline + c.3 * height);
@@ -206,6 +211,7 @@ pub fn layout_text_with_options(
             });
             pen_is_down = false;
         }
+        previous_was_o = ch == 'o';
     }
     for event in &mut events {
         event.x = event.x * options.width - event.y * options.slant;
@@ -263,6 +269,36 @@ mod tests {
         assert!(o_exit.y < -0.3);
         assert_eq!(m_start.pen_down, 1);
         assert!((m_start.x - o_exit.x).hypot(m_start.y - o_exit.y) < 0.08);
+    }
+
+    #[test]
+    fn bridges_retrace_the_first_downstroke_without_a_pen_lift() {
+        let options = CursiveOptions {
+            variation: 0.0,
+            ..Default::default()
+        };
+        for letter in ["m", "n"] {
+            let points = layout_text_with_options(letter, 0, &options).unwrap();
+            assert_eq!(points.iter().filter(|p| p.pen_down == 0).count(), 1);
+            let (top, bottom, return_top) = (points[16], points[32], points[48]);
+            assert!(top.y < -0.4 && bottom.y.abs() < 0.01 && return_top.y < -0.4);
+            assert!((bottom.x - top.x).abs() < 0.01);
+            assert!(return_top.x > top.x);
+        }
+    }
+
+    #[test]
+    fn k_has_a_tall_loop_with_a_nearly_straight_downstroke() {
+        let options = CursiveOptions {
+            variation: 0.0,
+            ..Default::default()
+        };
+        let k = layout_text_with_options("k", 0, &options).unwrap();
+        let n = layout_text_with_options("n", 0, &options).unwrap();
+        let min_y = |p: &[PenPoint]| p.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+        assert!(min_y(&k) < min_y(&n) * 2.3);
+        assert!((k[32].x - k[48].x).abs() < 0.03);
+        assert_eq!(k.iter().filter(|p| p.pen_down == 0).count(), 1);
     }
 
     #[test]
