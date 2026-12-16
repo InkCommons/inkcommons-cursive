@@ -42,6 +42,16 @@ class WritingSystems(unittest.TestCase):
         with self.assertRaises(ValueError):
             layout_text('日本', max_column_cells=2)
 
+    def test_vocalized_arabic(self):
+        points = layout_text('بَّتِ\u200cنُ')
+        self.assertEqual({p.letter for p in points}, {0, 3, 6})
+        self.assertEqual([p.letter for p in points if not p.pen_down],
+                         [0, 0, 3, 3, 0, 0, 3, 6, 6, 6])
+        self.assertTrue(next(p for p in points if p.letter == 3).pen_down)
+        self.assertFalse(next(p for p in points if p.letter == 6).pen_down)
+        with self.assertRaisesRegex(ValueError, r'U\+0656'):
+            layout_text('ب\u0656')
+
     def test_errors(self):
         with self.assertRaisesRegex(ValueError, 'U\\+1F642'):
             layout_text('Bonjour 🙂')

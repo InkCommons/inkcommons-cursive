@@ -100,13 +100,20 @@ fn units(line: &str, flow: Flow, offset: u32) -> Result<(Vec<Unit>, bool), Layou
         let level = levels[pos];
         let mut chars = g.nfc();
         let mut c = chars.next().unwrap();
-        if let Some(extra) = chars.next() {
-            return Err(LayoutError::UnsupportedCharacter(extra));
-        }
         if level.is_rtl() {
             c = get_mirrored(c).unwrap_or(c);
         }
-        units.push(Unit { c, at, level });
+        let unit = Unit { c, at, level };
+        let end = pos + g.len();
+        let next = (g.ends_with(arabic::control) && line[end..].starts_with(arabic::letter))
+            .then(|| levels[end]);
+        if arabic::letter(c) || arabic::control(c) || next.is_some() {
+            arabic::push_cluster(&mut units, unit, chars, next)?;
+        } else if let Some(extra) = chars.next() {
+            return Err(LayoutError::UnsupportedCharacter(extra));
+        } else {
+            units.push(unit);
+        }
         at += g.chars().count() as u32;
     }
     Ok((units, bidi.paragraph_level.is_rtl()))
@@ -188,8 +195,8 @@ fn horizontal(
                         1.
                     },
             )
-        } else if arabic::letter(c) {
-            while i < units.len() && arabic::letter(units[i].c) && units[i].level == level {
+        } else if arabic::in_word(c) {
+            while i < units.len() && arabic::in_word(units[i].c) && units[i].level == level {
                 i += 1;
             }
             arabic::word(&units[start..i])?
