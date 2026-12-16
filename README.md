@@ -108,6 +108,36 @@ frames = masks(points, (end * i / 120 for i in range(121)))
 
 Use the returned order for playback. The y axis points down. A point with `pen_down == 0` starts a new path at its own position. Never connect it to the preceding position. `letter` is the zero-based character index in the input, including spaces. It can decrease when the pen returns to dot an earlier letter. Follow `time_ms` and keep the original sequence.
 
+## Export labelled InkML
+
+`export_inkml` writes a [profile v1](https://github.com/InkCommons/inkcommons-recognition/blob/main/docs/spec/inkml-profile.md) document from an existing layout. Pass the original text, points in playback order, hand name, seed and BCP 47 language tag. Use `und` when the language is unknown.
+
+```rust
+use inkcommons_cursive::{export_inkml, layout_french_hand, FrenchHand, FrenchStyle};
+
+let text = "éitaxe";
+let hand = FrenchHand::Ecole;
+let points = layout_french_hand(text, 7, &hand.pen(), &FrenchStyle::default(), hand).unwrap();
+let xml = export_inkml(text, &points, hand.name(), 7, "fr").unwrap();
+std::fs::write("sample.inkml", xml).unwrap();
+```
+
+Any layout returning `PenPoint` samples works, including `&gesture.points` from `layout_page`. In Python, rebuild the shared library and use the same settings for generation and export.
+
+```python
+from pathlib import Path
+from inkcommons_cursive import export_inkml, layout_text
+
+text = "éitaxe"
+points = layout_text(text, seed=7, hand="ecole")
+xml = export_inkml(text, points, hand="ecole", seed=7, language="fr")
+Path("sample.inkml").write_bytes(xml.encode("utf-8"))
+```
+
+Each trace starts with the point that follows a pen lift and preserves X, Y, elapsed milliseconds (T) and pressure (F). The annotations include the exact transcription, engine name and version, hand, seed and language. The JSON profile records trace IDs and zero-based, half-open character and point ranges. Every run of samples with the same `letter` contributes a range to that scalar's `truthSpans` entry, including later accents, dots and crossbars. Spaces and other scalars without samples have no span. For example, a decomposed accent shares its base letter's index. Empty ink, out-of-bounds indices, non-finite samples, invalid XML characters and malformed language tags fail export.
+
+The [offline study](#offline-browser-study) offers **Download InkML** with seed 7 and language `und`. In its WebAssembly API, call `export_inkml(0)` after layout or write a language tag to `input()` and pass its UTF-8 byte length. The return value is the byte count at `inkml()`, or zero on failure. Read from the current `memory.buffer` before the next export. The shared C and WebAssembly library also exposes `inkcommons_export_inkml_v1` for raw `PenPoint` arrays. Pass a null output to query the byte count, then supply a buffer of that size.
+
 ## French text
 
 Each call accepts a single line of up to 128 Unicode scalar values. All ten hands support the following characters.

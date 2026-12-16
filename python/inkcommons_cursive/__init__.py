@@ -196,3 +196,26 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
     if fn(*args, output, count) != count:
         raise RuntimeError('Could not generate cursive trajectories')
     return list(output)
+
+
+def export_inkml(text: str, points: list[PenPoint], *, hand: str = 'connected',
+                 seed: int = 0, language: str = 'und') -> str:
+    """Export a layout as InkML profile v1. Pass the original text, hand and seed."""
+    if type(seed) is not int or not 0 <= seed < 2**64:
+        raise ValueError('seed must be an unsigned 64-bit integer')
+    raw, name, tag = (s.encode('utf-8') for s in (text, hand, language))
+    samples = (PenPoint * len(points))(*points)
+    fn = _library().inkcommons_export_inkml_v1
+    fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(PenPoint),
+                   ctypes.c_size_t, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
+                   ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_char),
+                   ctypes.c_size_t]
+    fn.restype = ctypes.c_ssize_t
+    args = (raw, len(raw), samples, len(samples), name, len(name), seed, tag, len(tag))
+    size = fn(*args, None, 0)
+    if size < 0:
+        raise ValueError('Invalid InkML samples, text, hand or language tag')
+    output = ctypes.create_string_buffer(size)
+    if fn(*args, output, size) != size:
+        raise RuntimeError('Could not export the layout as InkML')
+    return output.raw.decode('utf-8')

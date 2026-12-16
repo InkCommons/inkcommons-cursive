@@ -13,7 +13,9 @@ pub mod font;
 pub use capitals::{CapitalContext, OrnateCapitals};
 mod hands;
 mod handwriting;
+mod inkml;
 pub use hands::FrenchHand;
+pub use inkml::{export_inkml, inkcommons_export_inkml_v1, InkmlError};
 mod letters;
 mod school;
 pub use school::{
