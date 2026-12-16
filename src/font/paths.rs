@@ -102,7 +102,12 @@ impl FontParams {
         let text = format!("{prefix}{ch}{}{suffix}", if form.li { "i" } else { "" });
         let begin = prefix.len() as u32;
         let end = begin + 1 + form.li as u32;
-        let school = self.school_forms.then_some(self.school);
+        // An explicit ornate choice overrides a school's print default.
+        // Keep the original print metrics for its plain capitals.
+        let mut school = self.school_forms.then_some(self.school);
+        if let Some(model) = school.as_mut().filter(|_| form.ornate) {
+            model.print_capitals = false;
+        }
         let forms = LetterForms {
             hand: self.hand,
             school,

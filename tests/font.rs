@@ -130,3 +130,79 @@ fn shape_contexts_and_replay() {
         run("À Noël, Émilie écrit « bonjour » à l’école. 2 500 €");
     }
 }
+
+#[cfg(feature = "opentype")]
+#[test]
+fn capital_modes_are_part_of_the_font() {
+    use inkcommons_cursive::{
+        font::Capitals,
+        opentype::{GestureFont, Settings},
+        OrnateCapitals,
+    };
+    for name in PRESETS {
+        let expected = if name.starts_with("eduscol-") || name.starts_with("ecriture-") {
+            Capitals::Plain
+        } else {
+            Capitals::Ornate
+        };
+        assert_eq!(FontParams::preset(name).unwrap().capitals, expected);
+    }
+    let font = |name, mode| {
+        let query = format!("v=1&preset={name}&capitals={mode}&gestures=true");
+        let p = FontParams::from_query(&query).unwrap();
+        assert_eq!(FontParams::from_query(&p.to_query()).unwrap(), p);
+        GestureFont::new(&build(&p).unwrap()).unwrap()
+    };
+    let ids = |face: &GestureFont, text: &str, ornate_capitals| {
+        face.layout(
+            text,
+            Settings {
+                ornate_capitals,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .glyphs
+        .into_iter()
+        .map(|g| g.glyph)
+        .collect::<Vec<_>>()
+    };
+    // Never leaves ss01 off. The exported font alone determines the result.
+    let normal = |face: &GestureFont, text: &str| ids(face, text, OrnateCapitals::Never);
+    let ornate = font("marelle", "ornate");
+    let plain = font("marelle", "plain");
+    let word = font("marelle", "word");
+    let text = "Émilie Le Paris";
+    assert_ne!(normal(&plain, text), normal(&ornate, text));
+    assert_eq!(normal(&word, text), normal(&ornate, text));
+    assert_eq!(
+        ids(&plain, text, OrnateCapitals::Always),
+        normal(&ornate, text)
+    );
+    let a = normal(&ornate, "A")[0];
+    let b = normal(&plain, "A")[0];
+    assert_ne!(a, b);
+    assert_eq!(normal(&word, "AAA"), [a, b, b]);
+    for prefix in ["a", "é", "li", "9", "AA"] {
+        assert_eq!(normal(&word, &format!("{prefix}A")).last(), Some(&b));
+    }
+    for prefix in ["", "a ", "l’", "x-", "«", "a\u{a0}"] {
+        assert_eq!(normal(&word, &format!("{prefix}A")).last(), Some(&a));
+    }
+    assert_eq!(normal(&word, "aPaul"), normal(&plain, "aPaul"));
+    assert_eq!(ids(&word, "AAA", OrnateCapitals::Always), [a, a, a]);
+    for preset in ["eduscol-2013-a", "eduscol-2013-b"] {
+        let custom = font(preset, "word");
+        let caps = normal(&custom, "AA");
+        assert_ne!(caps[0], caps[1]);
+        // The ornate E is continuous, the print E has four separate strokes.
+        let run = custom.layout("EE", Settings::default()).unwrap();
+        let strokes = |letter| {
+            run.points
+                .iter()
+                .filter(|p| p.letter == letter && p.pen_down == 0)
+                .count()
+        };
+        assert_eq!((strokes(0), strokes(1)), (1, 4));
+    }
+}
