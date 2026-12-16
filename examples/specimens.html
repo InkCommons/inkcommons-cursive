@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>InkCommons · Five hands</title>
+<title>InkCommons · Six hands</title>
 <style>
 *{box-sizing:border-box}
 body{margin:auto;max-width:1120px;padding:4vw 3vw;background:#f7f4eb;color:#172831;font:16px/1.5 system-ui,sans-serif}
@@ -11,7 +11,7 @@ header{border-bottom:2px solid;padding-bottom:18px}
 h1,h2{font:normal clamp(28px,4vw,47px) Georgia,serif;margin:0}
 small,footer,button span{font-size:13px;color:#59656a}
 header small{letter-spacing:.13em;text-transform:uppercase;color:#963e25;font-weight:650}
-nav{display:grid;grid-template-columns:repeat(5,1fr);margin:28px 0}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin:28px 0}
 button,select{cursor:pointer;background:transparent;color:inherit;font:inherit;border:1px solid #c8c0af;padding:8px 14px;border-radius:4px}
 nav button{text-align:left;font:22px Georgia,serif;border:0;border-bottom:1px solid #b8b2a7;border-radius:0;padding:16px}
 nav span{display:block;font:13px/1.7 system-ui,sans-serif}
@@ -28,7 +28,7 @@ footer{padding-top:18px;flex-wrap:wrap}
 p{margin:8px 0 0;color:#46575f}
 @media(max-width:700px){nav{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));margin:15px 0}nav button{padding:10px;font-size:19px}.controls{gap:7px;flex-wrap:wrap}.controls input{order:-1;flex-basis:100%}header small{font-size:10px}p{font-size:14px}}
 </style>
-<header><h1>InkCommons</h1><small>Five hands &nbsp; / &nbsp; French cursive</small></header>
+<header><h1>InkCommons</h1><small>Six hands &nbsp; / &nbsp; French cursive</small></header>
 <nav aria-label="Writing style"></nav>
 <main>
 <div class="title"><h2></h2><select id="sample" aria-label="Text sample"></select></div>
@@ -48,7 +48,7 @@ const {texts,hands}=/*DATA*/;
 const $=sel=>document.querySelector(sel);
 const paper=$('canvas'), ctx=paper.getContext('2d'), nav=$('nav'), sample=$('#sample');
 const slider=$('#time'), play=$('#play'), speed=$('#speed'), guide=$('#guide');
-let index=2, points, end, frame=null, elapsed=0, previous=0, scale, baseline;
+let index=1, points, end, frame=null, elapsed=0, previous=0, scale, baseline;
 texts.forEach((text,i)=>sample.add(new Option(text,i)));
 hands.forEach((hand,i)=>{
   const button=document.createElement('button'), period=document.createElement('span');

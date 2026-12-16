@@ -19,6 +19,7 @@ fn t_stem_unchanged_and_bar_reversed_for_all_styles() {
         FrenchHand::Anglaise,
         FrenchHand::Ronde,
         FrenchHand::Manuscript,
+        FrenchHand::Ecole,
     ] {
         let run = |writer| {
             layout_french_writer("t", 7, &hand.pen(), &FrenchStyle::default(), hand, &writer)

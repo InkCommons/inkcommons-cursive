@@ -63,6 +63,7 @@ fn every_schedule_preserves_complete_marks_and_time_order() {
         FrenchHand::Anglaise,
         FrenchHand::Everyday,
         FrenchHand::Manuscript,
+        FrenchHand::Ecole,
     ] {
         let pen = hand.pen();
         let style = FrenchStyle {

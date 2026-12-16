@@ -12,8 +12,7 @@ cargo test
 export PYTHONPATH="$PWD/python"
 python3 -m unittest discover -s tests
 python3 examples/preview.py InkCommons --output /tmp/inkcommons
-python3 examples/preview.py 'Il était une fois' --slant 0.04 --variation 0.5 \
-  --lift-before-rounds --immediate-marks --output /tmp/school
+python3 examples/preview.py 'Il était une fois' --hand ecole --output /tmp/school
 ```
 
 The script saves a PNG and an animated GIF. Use `--still` to skip the animation. The renderer samples elapsed time and interpolates the tip between points. GIF delays are rounded to 10 ms and the last frame holds for one second. Long previews use a lower frame rate.
@@ -64,11 +63,13 @@ Open the generated file locally to edit samples and replay the paths. The page e
 
 ## Choose a hand
 
-Use `--hand everyday`, `connected` (default), `anglaise`, `ronde` or `manuscript`. These [interpretations of different writing traditions](docs/french-hands.md) vary the letter paths, pen settings and directional ink weight. Use the same seed to compare them.
+Use `--hand everyday`, `connected` (default), `ecole`, `anglaise`, `ronde` or `manuscript`. These [interpretations of different writing traditions](docs/french-hands.md) vary the letter paths, pen settings and directional ink weight. Use the same seed to compare them.
+
+Select [`ecole`](docs/french-school-study.md#ecole) with `hand="ecole"` in Python, `FrenchHand::Ecole` in Rust or hand ID 5 in the C functions that take a hand. This synthetic school hand lifts before round letters and x, uses open exits and waits until the end of each word for marks. The lift rule applies even with a custom pen or `lift_before_rounds=False`.
 
 ```sh
 python3 examples/preview.py InkCommons --hand anglaise --output /tmp/anglaise
-python3 examples/specimens.py --output /tmp/five-hands
+python3 examples/specimens.py --output /tmp/six-hands
 ```
 
 The second command produces an offline HTML player and a PNG comparison sheet. Use `--fonts` for the DejaVu font directory on other systems.
@@ -102,7 +103,7 @@ Use the returned order for playback. The y axis points down. A point with `pen_d
 
 ## French text
 
-Each call accepts a single line of up to 128 Unicode scalar values. All five hands support the following characters.
+Each call accepts a single line of up to 128 Unicode scalar values. All six hands support the following characters.
 
 - The full Latin alphabet in both cases, including `à â ä ç é è ê ë î ï ô ö ù û ü ÿ` and their capitals.
 - The joined letters `œ Œ æ Æ`, each drawn as a single letter.
@@ -135,7 +136,7 @@ The default slant was previously 0. Use the same seed and model revision for rep
 | `dots` | inherit | `--dots` controls the dots on lowercase i and j |
 | `t_bars` | inherit | `--t-bars` controls lowercase t bars independently of direction |
 
-Each category accepts `letter` (finish the letter immediately), `lift` (at the next natural break in the joined stroke) or `word` (at the end of the alphabetic sequence). Omitted values inherit `defer_marks`, which selects `lift` when true and `letter` when false. At a shared boundary the pen finishes the current letter first, then the joined stroke, then the word. Within each group it returns to the letters in writing order.
+Each category accepts `letter` (finish the letter immediately), `lift` (at the next natural break in the joined stroke) or `word` (at the end of the alphabetic sequence). Omitted values inherit `defer_marks`. When true, it selects `word` for `ecole` and `lift` for the other hands. When false, it selects `letter` for every hand. At a shared boundary the pen finishes the current letter first, then the joined stroke, then the word. Within each group it returns to the letters in writing order.
 
 ```python
 style = FrenchStyle(accents="letter", dots="word", t_bars="lift")

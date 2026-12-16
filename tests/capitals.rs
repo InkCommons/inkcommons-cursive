@@ -78,6 +78,7 @@ fn both_alphabets_cover_french_in_every_hand() {
         FrenchHand::Anglaise,
         FrenchHand::Ronde,
         FrenchHand::Manuscript,
+        FrenchHand::Ecole,
     ] {
         for mode in [Never, Always] {
             let style = FrenchStyle {
