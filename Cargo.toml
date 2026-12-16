@@ -1,0 +1,10 @@
+[package]
+name = "inkcommons-cursive"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Experimental reusable primitives for cursive stroke animation"
+
+[lib]
+name = "inkcommons_cursive"
+crate-type = ["rlib", "cdylib"]

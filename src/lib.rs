@@ -1,0 +1,208 @@
+//! Experimental, deterministic raster-to-stroke-order primitives.
+//! This does not infer a real writer's gestures or shape text into cursive.
+
+use std::collections::{BTreeMap, HashSet};
+
+const MAX_PIXELS: usize = 4_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TraceError {
+    InvalidDimensions,
+    InvalidBandWidth,
+    NoInk,
+}
+
+/// Thin a grayscale raster, then assign each skeleton pixel a deterministic
+/// illustrative traversal order. The input is row-major; -1 denotes background.
+/// The order is synthetic and is not recorded timing or pressure information.
+pub fn trace_mask(
+    mask: &[u8],
+    width: usize,
+    height: usize,
+    band_width: usize,
+) -> Result<Vec<i32>, TraceError> {
+    let len = width
+        .checked_mul(height)
+        .ok_or(TraceError::InvalidDimensions)?;
+    if width == 0 || height == 0 || len > MAX_PIXELS || len != mask.len() {
+        return Err(TraceError::InvalidDimensions);
+    }
+    if band_width == 0 {
+        return Err(TraceError::InvalidBandWidth);
+    }
+    let (pw, ph) = (width + 2, height + 2);
+    let mut image = vec![false; pw * ph];
+    for y in 0..height {
+        for x in 0..width {
+            image[(y + 1) * pw + x + 1] = mask[y * width + x] > 80;
+        }
+    }
+    for _ in 0..64 {
+        let mut changed = false;
+        for phase in 0..2 {
+            let mut remove = Vec::new();
+            for y in 1..ph - 1 {
+                for x in 1..pw - 1 {
+                    let p = y * pw + x;
+                    if !image[p] {
+                        continue;
+                    }
+                    let n = [
+                        image[p - pw],
+                        image[p - pw + 1],
+                        image[p + 1],
+                        image[p + pw + 1],
+                        image[p + pw],
+                        image[p + pw - 1],
+                        image[p - 1],
+                        image[p - pw - 1],
+                    ];
+                    let count = n.iter().filter(|v| **v).count();
+                    let transitions = (0..8).filter(|i| !n[*i] && n[(*i + 1) % 8]).count();
+                    let gates = if phase == 0 {
+                        !(n[0] && n[2] && n[4]) && !(n[2] && n[4] && n[6])
+                    } else {
+                        !(n[0] && n[2] && n[6]) && !(n[0] && n[4] && n[6])
+                    };
+                    if (2..=6).contains(&count) && transitions == 1 && gates {
+                        remove.push(p);
+                    }
+                }
+            }
+            if !remove.is_empty() {
+                changed = true;
+            }
+            for p in remove {
+                image[p] = false;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut points = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            if image[(y + 1) * pw + x + 1] {
+                points.push((y, x));
+            }
+        }
+    }
+    let minimum_x = points.iter().map(|p| p.1).min().ok_or(TraceError::NoInk)?;
+    let mut bands: BTreeMap<usize, HashSet<(usize, usize)>> = BTreeMap::new();
+    for point in points {
+        bands
+            .entry((point.1 - minimum_x) / band_width)
+            .or_default()
+            .insert(point);
+    }
+    let mut output = vec![-1; len];
+    let mut previous: Option<(usize, usize)> = None;
+    let mut tick = 0i32;
+    for (_, mut remaining) in bands {
+        while !remaining.is_empty() {
+            let start = *remaining
+                .iter()
+                .min_by_key(|&&(y, x)| match previous {
+                    Some((py, px)) => {
+                        let dx = x.abs_diff(px) as u64;
+                        let dy = y.abs_diff(py) as u64;
+                        (dx * dx + dy * dy, x, y)
+                    }
+                    None => (x as u64, x, y),
+                })
+                .expect("nonempty band");
+            let mut stack = vec![start];
+            while let Some((y, x)) = stack.pop() {
+                if !remaining.remove(&(y, x)) {
+                    continue;
+                }
+                output[y * width + x] = tick;
+                tick += 1;
+                previous = Some((y, x));
+                let mut neighbors = Vec::new();
+                for dy in -1isize..=1 {
+                    for dx in -1isize..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let (ny, nx) = (y as isize + dy, x as isize + dx);
+                        if ny >= 0 && nx >= 0 && remaining.contains(&(ny as usize, nx as usize)) {
+                            neighbors.push((ny as usize, nx as usize));
+                        }
+                    }
+                }
+                neighbors.sort_by_key(|&(ny, nx)| (nx, -(ny.abs_diff(y) as isize), ny));
+                stack.extend(neighbors);
+            }
+        }
+    }
+    Ok(output)
+}
+
+/// C ABI for Python or other local hosts.
+/// Returns 0 on success, 1 for invalid arguments and 2 for empty ink.
+///
+/// # Safety
+/// Input and output must point to valid, properly aligned, non-overlapping
+/// arrays of `len` elements for the duration of this call.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_trace_mask(
+    input: *const u8,
+    output: *mut i32,
+    width: usize,
+    height: usize,
+    len: usize,
+    band_width: usize,
+) -> i32 {
+    if input.is_null()
+        || output.is_null()
+        || width.checked_mul(height) != Some(len)
+        || len > MAX_PIXELS
+    {
+        return 1;
+    }
+    let pixels = std::slice::from_raw_parts(input, len);
+    match trace_mask(pixels, width, height, band_width) {
+        Ok(result) => {
+            std::ptr::copy_nonoverlapping(result.as_ptr(), output, len);
+            0
+        }
+        Err(TraceError::NoInk) => 2,
+        Err(_) => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rejects_invalid_and_empty() {
+        assert_eq!(trace_mask(&[], 0, 0, 2), Err(TraceError::InvalidDimensions));
+        assert_eq!(
+            trace_mask(&[0; 9], 3, 3, 0),
+            Err(TraceError::InvalidBandWidth)
+        );
+        assert_eq!(trace_mask(&[0; 9], 3, 3, 2), Err(TraceError::NoInk));
+    }
+    #[test]
+    fn traces_are_deterministic_and_contiguous() {
+        let mut m = [0u8; 100];
+        for y in 2..8 {
+            for x in 1..4 {
+                m[y * 10 + x] = 255;
+            }
+        }
+        for y in 2..8 {
+            for x in 6..9 {
+                m[y * 10 + x] = 255;
+            }
+        }
+        let a = trace_mask(&m, 10, 10, 3).unwrap();
+        assert_eq!(a, trace_mask(&m, 10, 10, 3).unwrap());
+        let mut ticks: Vec<_> = a.iter().copied().filter(|v| *v >= 0).collect();
+        ticks.sort_unstable();
+        assert!(!ticks.is_empty());
+        assert_eq!(ticks, (0..ticks.len() as i32).collect::<Vec<_>>());
+    }
+}
