@@ -33,7 +33,7 @@ jobs:
         run: cargo build --release --no-default-features
       - name: Build the WebAssembly study
         run: cargo build --release --example writing_systems --target wasm32-unknown-unknown
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python -m pip install numpy pillow
