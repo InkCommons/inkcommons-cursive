@@ -155,3 +155,9 @@ The examples illustrate the range of stroke directions discussed in [Šunjić et
 ## Cross-script research
 
 Explore the [handwriting atlas](https://inkcommons.github.io/cursive/atlas/), [reference files](docs/references/README.md) and [layout study](docs/writing-profiles.md#first-cross-script-study). The study compares horizontal and vertical handwriting. Support for generating the additional scripts remains future work.
+
+### Ornate capitals
+
+Set `FrenchStyle.ornate_capitals` to `OrnateCapitals::Sentence` (default), `Word`, `Always` or `Never`. The [French school study](docs/french-school-study.md#ornate-capitals) describes the forms and the punctuation heuristic. For fragmented input, carry `CapitalContext` across soft wraps and word runs with `context.after(character)` and pass it in `FrenchStyle.capital_context`.
+
+In Python, use `layout_text("ChatGPT répond à Alice. André écrit.", style=FrenchStyle(ornate_capitals="sentence"))`. Valid values are `sentence`, `word`, `always` and `never`. Only the initial C and the A of André are ornate in this example. The spelling and source indices stay intact.

@@ -164,6 +164,7 @@ fn horizontal(
     }
     let mut i = 0;
     let mut runs = Vec::new();
+    let mut fragment = *settings;
     while i < units.len() {
         let Unit { c, at, level } = units[i];
         let start = i;
@@ -215,8 +216,11 @@ fn horizontal(
                     i += 1;
                 }
             }
-            latin(&units[start..i], seed.wrapping_add(start as u64), settings)?
+            latin(&units[start..i], seed.wrapping_add(start as u64), &fragment)?
         };
+        for unit in &units[start..i] {
+            fragment.style.capital_context = fragment.style.capital_context.after(unit.c);
+        }
         if !shaped_latin {
             vary(&mut ink, seed, at, settings.pen.variation);
         }
@@ -371,7 +375,7 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
         return -1;
     };
     let flags = s.style.flags;
-    if flags & !3 != 0 {
+    if flags & !0x303 != 0 {
         return -1;
     };
     let flow = match opts.flow {
@@ -383,6 +387,8 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
         _ => return -1,
     };
     let style = FrenchStyle {
+        ornate_capitals: crate::OrnateCapitals::from_id((flags >> 8) & 3).unwrap(),
+        capital_context: Default::default(),
         lift_before_rounds: flags & 1 != 0,
         defer_marks: flags & 2 == 0,
         o_exit: s.style.o_exit,

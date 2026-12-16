@@ -6,6 +6,8 @@ mod scripts;
 pub use scripts::{
     inkcommons_layout_page_v1, layout_page, Flow, Gesture, PageOptions, PageOptionsV1,
 };
+mod capitals;
+pub use capitals::{CapitalContext, OrnateCapitals};
 mod hands;
 mod handwriting;
 pub use hands::FrenchHand;
@@ -256,6 +258,7 @@ pub unsafe extern "C" fn inkcommons_layout_text_with_options(
 }
 
 /// Versioned ABI. Flag 1 lifts before rounds, flag 2 marks immediately.
+/// Bits 8..9 select ornate capitals (sentence, word, always, never).
 /// No Rust booleans or enums cross the FFI boundary.
 #[repr(C)]
 pub struct FrenchOptionsV1 {
@@ -401,10 +404,12 @@ unsafe fn layout_hand_ffi(
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
-    if options.flags & !3 != 0 {
+    if options.flags & !0x303 != 0 {
         return -1;
     }
     let style = FrenchStyle {
+        ornate_capitals: crate::OrnateCapitals::from_id((options.flags >> 8) & 3).unwrap(),
+        capital_context: Default::default(),
         lift_before_rounds: options.flags & 1 != 0,
         defer_marks: options.flags & 2 == 0,
         o_exit: options.o_exit,

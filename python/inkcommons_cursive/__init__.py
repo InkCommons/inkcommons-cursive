@@ -62,6 +62,7 @@ class FrenchStyle:
     o_exit: float = 0.84
     lift_before_rounds: bool = False
     defer_marks: bool = True
+    ornate_capitals: str = 'sentence'
 
 
 @dataclass(frozen=True)
@@ -127,6 +128,10 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
     if not isinstance(style, FrenchStyle):
         raise TypeError('style must be FrenchStyle')
     flags = int(style.lift_before_rounds) | (int(not style.defer_marks) << 1)
+    modes = ('sentence', 'word', 'always', 'never')
+    if style.ornate_capitals not in modes:
+        raise ValueError(f'ornate_capitals must be one of {modes}')
+    flags |= modes.index(style.ornate_capitals) << 8
     settings = _FrenchOptionsV1(options, style.o_exit, flags)
     if flow not in FLOWS:
         raise ValueError(f'Unsupported flow {flow!r}')

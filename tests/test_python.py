@@ -95,3 +95,15 @@ class HandsTest(unittest.TestCase):
             self.assertNotEqual(hand_pen(hand).speed, pen.speed)
         with self.assertRaises(ValueError):
             layout_text('InkCommons', hand='missing')
+
+class CapitalTest(unittest.TestCase):
+    def test_capital_positions(self):
+        from inkcommons_cursive import FrenchStyle, layout_text
+        def signature(text, mode):
+            return [(p.letter, p.x, p.y) for p in layout_text(text, style=FrenchStyle(ornate_capitals=mode))]
+        self.assertEqual(signature('ChatGPT', 'sentence'), signature('ChatGPT', 'word'))
+        self.assertNotEqual(signature('ChatGPT', 'sentence'), signature('ChatGPT', 'always'))
+        self.assertEqual(signature('avec Alice', 'sentence'), signature('avec Alice', 'never'))
+        self.assertNotEqual(signature('avec Alice', 'sentence'), signature('avec Alice', 'word'))
+        with self.assertRaises(ValueError):
+            signature('A', 'unknown')

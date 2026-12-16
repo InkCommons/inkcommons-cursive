@@ -92,6 +92,10 @@ pub fn layout_text_with_options(
 /// French cursive variants, independent of global pen settings.
 #[derive(Clone, Copy, Debug)]
 pub struct FrenchStyle {
+    /// Select which existing uppercase letters receive ornate forms.
+    pub ornate_capitals: crate::OrnateCapitals,
+    /// Where this fragment starts in the surrounding text.
+    pub capital_context: crate::CapitalContext,
     pub lift_before_rounds: bool,
     pub defer_marks: bool,
     /// Height at the right edge of o, in body heights.
@@ -101,6 +105,8 @@ pub struct FrenchStyle {
 impl Default for FrenchStyle {
     fn default() -> Self {
         Self {
+            ornate_capitals: Default::default(),
+            capital_context: Default::default(),
             lift_before_rounds: false,
             defer_marks: true,
             o_exit: 0.84,
@@ -314,6 +320,7 @@ pub(crate) fn plan_latin(
     let mut pending = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
+    let mut context = style.capital_context;
     let mut input = text.chars().enumerate().peekable();
     let mut chars = std::iter::from_fn(|| {
         let (index, mut ch) = input.next()?;
@@ -328,6 +335,8 @@ pub(crate) fn plan_latin(
     })
     .peekable();
     while let Some((index, ch)) = chars.next() {
+        let plain = ch.is_uppercase() && !style.ornate_capitals.applies(context);
+        context = context.after(ch);
         if matches!(ch, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
             let narrow = matches!(ch, '\u{202f}' | '\u{2009}');
             cursor += options.word_spacing * if narrow { 0.5 } else { 1. };
@@ -363,15 +372,12 @@ pub(crate) fn plan_latin(
             && !ch.is_uppercase()
             && !(style.lift_before_rounds && letters::round(ch));
         let high = joined && prev.is_some_and(letters::high);
-        let mut glyph = letters::glyph(
-            hand,
-            ch,
-            joined,
-            high,
-            terminal,
-            style.o_exit,
-            noise() * 0.055,
-        )
+        let rhythm = noise() * 0.055;
+        let mut glyph = if plain {
+            letters::plain_capital(ch, terminal)
+        } else {
+            letters::glyph(hand, ch, joined, high, terminal, style.o_exit, rhythm)
+        }
         .ok_or(LayoutError::UnsupportedCharacter(ch))?;
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;
@@ -411,7 +417,7 @@ pub(crate) fn plan_latin(
         for Cubic(a, b, c) in path {
             pen.trace(Cubic(frame.map(a), frame.map(b), frame.map(c)), index);
         }
-        if let Some((start, path)) = glyph.second {
+        for (start, path) in glyph.extra {
             pen.push(frame.map(start), index, false);
             for Cubic(a, b, c) in path {
                 pen.trace(Cubic(frame.map(a), frame.map(b), frame.map(c)), index);
@@ -423,7 +429,9 @@ pub(crate) fn plan_latin(
         if ch == 's' && terminal && hand == FrenchHand::Connected {
             cursor = frame.map((0.94, 0.)).0;
         }
-        if matches!(ch, 'q' | 'X') {
+        if let Some(width) = glyph.advance {
+            cursor = frame.map((width, 0.)).0;
+        } else if matches!(ch, 'q' | 'X') {
             cursor += if ch == 'X' { BODY * 2.0 } else { 0.12 };
         }
         // A t bar is a separate stroke. Reverse only its anchors, before the
@@ -440,6 +448,7 @@ pub(crate) fn plan_latin(
                 .map(|(a, b)| (index, frame.map(a), frame.map(b))),
         );
         let boundary = terminal
+            || glyph.advance.is_some()
             || matches!(ch, 'q' | 'X')
             || (style.lift_before_rounds && next.is_some_and(letters::round));
         if boundary || (!style.defer_marks && !pending.is_empty()) {

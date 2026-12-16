@@ -14,3 +14,9 @@ The current profile is a synthetic interpretation. The connected default favors 
 The animation slows for sharp changes in direction and at the ends of strokes. Its pressure model filters the direction of motion over a short distance, giving more weight to descending strokes and tapering the ends. These are rendering choices. The [handwritten Combretum crop](../tests/fixtures/handwriting/) offers one example of a connected Co and a high om. A scan alone cannot establish pen timing or pressure.
 
 For review, compare `InkCommons`, `Combretum`, `écriture cursive`, `Il était une fois`, `Obsidian` and `Ardoisix`. Inspect the gesture as well as the final shape. Tests check the geometry of selected joins, the first bridge reversal, the tall k, mark order, the two joining policies and reproducibility. Unusual combinations of letters or extreme style parameters can still produce awkward seams and collisions.
+
+## Ornate capitals
+
+The Ministry's [Modèles d’écriture scolaire, page 10](https://eduscol.education.gouv.fr/sites/default/files/document/documentaccompagnementpolicesdecaracterescursivesv2295059pdf-76290.pdf#page=10) distinguishes the decorated entry of A from its exit into the next letter. The two sets of *capitales ornées* on pages 23 and 32 inform our rounded entry, pointed apex and separate crossbar. A final A ends on the right leg. Simple capitals use separate hand-drawn paths.
+
+The choice of when to decorate a capital is an InkCommons preference. The default decorates the first capital at a sentence boundary. It consumes lowercase initials and digits too, so the capitals inside ChatGPT stay simple. Quotation marks and spaces preserve a pending sentence start. Full stops, question marks, exclamation marks, ellipses and new paragraphs restart it. Abbreviations can produce false starts. Word mode additionally treats apostrophes and hyphens as boundaries.

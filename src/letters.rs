@@ -10,7 +10,8 @@ pub(crate) struct Cubic(pub Point, pub Point, pub Point);
 pub(crate) struct Glyph {
     pub start: Point,
     pub path: Vec<Cubic>,
-    pub second: Option<(Point, Vec<Cubic>)>,
+    pub extra: Vec<crate::symbols::Stroke>,
+    pub advance: Option<f64>,
     pub marks: Vec<(Point, Point)>,
 }
 
@@ -399,11 +400,16 @@ pub(crate) fn glyph(
             c(1.29, 1.09, 1.94, 0.39, 2.26, 0.21);
         }
         'A' => {
-            start = (1.59, 2.51);
-            c(1.02, 3.24, 0.20, 1.78, 0.20, 0.72);
-            c(0.21, -0.78, 1.57, 0.04, 1.59, 2.66);
-            c(1.59, 1.91, 1.53, 0.60, 1.56, 0.27);
-            turn(&mut c, 1.56);
+            // The ornament belongs to the entry. Only the connecting stroke
+            // leaves the right leg, and the crossbar has its own pen lift.
+            start = (0.32, 0.87);
+            c(-0.06, 0.63, -0.02, 0.01, 0.33, 0.01);
+            c(0.73, 0.01, 1.03, 1.76, 1.44, 2.64);
+            c(1.62, 1.92, 1.94, 0.49, 2.04, 0.05);
+            if !terminal {
+                c(2.08, -0.09, 2.28, 0.02, 2.45, 0.20);
+            }
+            marks.push(((0.72, 1.11), (1.95, 1.15)));
         }
         'C' if hand == Everyday => {
             start = (1.34, 1.85);
@@ -781,7 +787,10 @@ pub(crate) fn glyph(
         'e' => 0.48,
         'u' | 'y' => 0.80,
         'I' => 0.72,
-        'A' | 'E' => 0.98,
+        'A' => 1.44,
+        'C' if hand == Everyday => 0.60,
+        'C' => 0.90,
+        'E' => 0.98,
         'O' | 'U' | 'Y' => 1.14,
         _ => 0.68,
     };
@@ -791,9 +800,63 @@ pub(crate) fn glyph(
         (_, _) if letter.is_uppercase() => 1.79,
         _ => 0.,
     };
+    accents(ch, center, up, &mut marks)?;
+    if terminal && !high(ch) && !matches!(letter, 'q' | 'x' | 'c' | 'C' | 's' | 'X' | 'A') {
+        let (x, y) = path.last()?.2;
+        path.push(Cubic(
+            (x + 0.14, y + 0.09),
+            (x + 0.37, y + 0.27),
+            (x + 0.51, y + 0.30),
+        ));
+    }
+    Some(Glyph {
+        start,
+        path,
+        extra: second.into_iter().collect(),
+        advance: None,
+        marks,
+    })
+}
+
+// Compose a decomposed accent before planning the pen path. Keep the
+// input index of its base, including when a later letter follows it.
+pub(crate) fn compose(base: char, mark: char) -> Option<char> {
+    let (plain, accented) = match mark {
+        '\u{300}' => ("aeuAEU", "àèùÀÈÙ"),
+        '\u{301}' => ("eE", "éÉ"),
+        '\u{302}' => ("aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
+        '\u{308}' => ("aeiouyAEIOUY", "äëïöüÿÄËÏÖÜŸ"),
+        '\u{327}' => ("cC", "çÇ"),
+        _ => return None,
+    };
+    accented.chars().nth(plain.find(base)?)
+}
+
+#[cfg(feature = "multiscript")]
+mod latin;
+
+pub(crate) fn plain_capital(ch: char, terminal: bool) -> Option<Glyph> {
+    let letter = base(ch);
+    let (width, strokes) = crate::capitals::plain(letter)?;
+    let mut extra = strokes.into_iter();
+    let (start, path) = extra.next()?;
+    let mut marks = Vec::new();
+    accents(ch, width * 0.5, 1.56, &mut marks)?;
+    // The open C already finishes at a natural join, as in InkCommons.
+    let advance = (letter != 'C' || terminal).then_some(width + 0.18);
+    Some(Glyph {
+        start,
+        path,
+        extra: extra.collect(),
+        advance,
+        marks,
+    })
+}
+
+fn accents(ch: char, center: f64, up: f64, marks: &mut Vec<(Point, Point)>) -> Option<()> {
     match ch {
         'Ç' => {
-            let x = if hand == Everyday { 0.6 } else { 0.90 };
+            let x = center;
             marks.push(((x, 0.), (x - 0.1, -0.21)));
             marks.push(((x - 0.1, -0.21), (x + 0.09, -0.33)));
             marks.push(((x + 0.09, -0.33), (x - 0.18, -0.52)));
@@ -847,39 +910,9 @@ pub(crate) fn glyph(
             | 'Ü'
             | 'Ÿ'
             | 'Ç'
-    ) && letter != ch
+    ) && base(ch) != ch
     {
-        latin::marks(ch, center, up, &mut marks)?;
+        latin::marks(ch, center, up, marks)?;
     }
-    if terminal && !high(ch) && !matches!(letter, 'q' | 'x' | 'c' | 'C' | 's' | 'X') {
-        let (x, y) = path.last()?.2;
-        path.push(Cubic(
-            (x + 0.14, y + 0.09),
-            (x + 0.37, y + 0.27),
-            (x + 0.51, y + 0.30),
-        ));
-    }
-    Some(Glyph {
-        start,
-        path,
-        second,
-        marks,
-    })
+    Some(())
 }
-
-// Compose a decomposed accent before planning the pen path. Keep the
-// input index of its base, including when a later letter follows it.
-pub(crate) fn compose(base: char, mark: char) -> Option<char> {
-    let (plain, accented) = match mark {
-        '\u{300}' => ("aeuAEU", "àèùÀÈÙ"),
-        '\u{301}' => ("eE", "éÉ"),
-        '\u{302}' => ("aeiouAEIOU", "âêîôûÂÊÎÔÛ"),
-        '\u{308}' => ("aeiouyAEIOUY", "äëïöüÿÄËÏÖÜŸ"),
-        '\u{327}' => ("cC", "çÇ"),
-        _ => return None,
-    };
-    accented.chars().nth(plain.find(base)?)
-}
-
-#[cfg(feature = "multiscript")]
-mod latin;
