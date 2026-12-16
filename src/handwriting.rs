@@ -50,6 +50,10 @@ pub fn layout_text(text: &str, seed: u64) -> Result<Vec<PenPoint>, LayoutError> 
             pen_is_down = false;
             continue;
         }
+        // This provisional capital begins at its upper right.
+        if ch == 'C' {
+            pen_is_down = false;
+        }
         let (advance, curves) = glyph(ch).ok_or(LayoutError::UnsupportedCharacter(ch))?;
         let stretch = 0.94 + next_random() * 0.12;
         let height = 0.96 + next_random() * 0.08;
@@ -60,6 +64,8 @@ pub fn layout_text(text: &str, seed: u64) -> Result<Vec<PenPoint>, LayoutError> 
             last
         } else if ch == 'I' {
             (cursor_x + 0.13 * stretch, target_baseline - 0.95 * height)
+        } else if ch == 'C' {
+            (cursor_x + 0.62 * stretch, target_baseline - 0.80 * height)
         } else {
             (cursor_x, baseline)
         };
@@ -155,9 +161,13 @@ pub fn layout_text(text: &str, seed: u64) -> Result<Vec<PenPoint>, LayoutError> 
 mod tests {
     use super::*;
     #[test]
-    fn word_has_one_continuous_main_stroke_and_ordered_letters() {
+    fn word_has_explicit_capital_lift_and_ordered_letters() {
         let p = layout_text("InkCommons", 7).unwrap();
-        assert_eq!(p.iter().filter(|x| x.pen_down == 0).count(), 1);
+        assert_eq!(p.iter().filter(|x| x.pen_down == 0).count(), 2);
+        assert_eq!(
+            p.iter().filter(|x| x.pen_down == 0).nth(1).unwrap().letter,
+            3
+        );
         assert_eq!(p.last().unwrap().letter, 9);
         assert!(p
             .windows(2)
@@ -165,6 +175,14 @@ mod tests {
         assert!(p.iter().all(|p| (0.0..=1.0).contains(&p.pressure)));
         assert_eq!(p, layout_text("InkCommons", 7).unwrap());
         assert_ne!(p, layout_text("InkCommons", 8).unwrap());
+    }
+
+    #[test]
+    fn capital_c_starts_high_and_joins_the_next_letter() {
+        let p = layout_text("Co", 7).unwrap();
+        assert!(p[0].y < -0.7);
+        assert_eq!(p.iter().filter(|x| x.pen_down == 0).count(), 1);
+        assert_eq!(p.last().unwrap().letter, 1);
     }
     #[test]
     fn dots_and_spaces_are_explicit_pen_lifts() {
