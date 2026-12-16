@@ -35,3 +35,7 @@ Visual inspection shows an irregular connected hand with thin uniform strokes. I
 - [RIMES ICDAR 2011 lines](https://zenodo.org/records/10805048): scans and transcripts of fictional handwritten French correspondence. Although the description calls the release permissive, its rights field explicitly states CC BY-NC 4.0. It is not unrestricted data for a commercial product or freely licensed model. The dataset contains static images, not recorded trajectories.
 
 The single PenGPT `sam` test above was rejected in visual review: it does not meet the requested French-cursive appearance. Do not use it as an example of a successful solution.
+
+## Contemporary French visual example
+
+[CREMMA WIKIPEDIA](https://github.com/HTR-United/cremma-wikipedia) contains pages handwritten by volunteers, together with a printed prompt. Its CC BY 4.0 handwritten samples are more relevant to contemporary French than the historical calligraphic page. Inspect the image itself: a prompt or an image resembling cursive type is not evidence that the region is handwritten. A small cropped `Co` / `om` reference is in `tests/fixtures/handwriting/`; it has a high `o` to `m` join. The corpus contains static scans and cannot supply measured pen trajectories. The selected sample does not establish a model for `I` or `k`.
