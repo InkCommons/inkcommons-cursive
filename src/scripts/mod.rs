@@ -5,6 +5,7 @@ mod arabic;
 mod east;
 mod kana;
 mod strokes;
+mod vertical;
 
 use crate::handwriting::{dynamics, plan_latin, Pen};
 use crate::{CursiveOptions, FrenchHand, FrenchStyle, LayoutError, PenPoint, Writer};
@@ -286,22 +287,7 @@ pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gest
         if !line.chars().all(space) {
             let (items, rtl) = units(line, settings.flow, offset)?;
             if vertical {
-                let x = if settings.flow == Flow::VerticalRl {
-                    -pitch
-                } else {
-                    pitch
-                };
-                let mut y = 0.;
-                for u in items {
-                    if space(u.c) {
-                        y += settings.pen.word_spacing;
-                        continue;
-                    }
-                    let mut g = east::vertical_cell(u.c, u.at)?;
-                    vary(&mut g, seed, u.at, settings.pen.variation);
-                    append(&mut out, g, x / pen.width, y + 1.);
-                    y += east::PITCH;
-                }
+                vertical::line(&mut out, &items, line_no, seed, settings)?;
             } else {
                 let g = horizontal(&items, rtl, seed.wrapping_add(line_no as u64), settings)?;
                 baselines.push((out.points.len()..out.points.len() + g.points.len(), pitch));

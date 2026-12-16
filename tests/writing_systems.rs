@@ -106,7 +106,7 @@ fn vertical_columns_keep_upright_glyphs_and_replay_order() {
         assert_eq!(p.y, q.y);
     }
     assert!(layout_page(
-        "日本A",
+        "日本未",
         0,
         &PageOptions {
             flow: Flow::VerticalRl,
@@ -255,4 +255,96 @@ fn vertical_brackets_and_sound_mark_turn_clockwise() {
     let (w, h) = extent(&g);
     assert!(h > 5. * w);
     assert!(g.points[0].y < g.points.last().unwrap().y);
+}
+
+#[test]
+fn sideways_words_rotate_the_whole_horizontal_trajectory() {
+    for s in [
+        "vite",
+        "e\u{301}te\u{301}",
+        "Αθήνα",
+        "Привет",
+        "سلام",
+        "שלום",
+        "2026",
+    ] {
+        let mut settings = PageOptions {
+            flow: Flow::LeftToRight,
+            ..Default::default()
+        };
+        settings.pen.width = 1.3;
+        settings.pen.slant = 0.24;
+        let h = layout_page(s, 7, &settings).unwrap().points;
+        for flow in [Flow::VerticalRl, Flow::VerticalLr] {
+            settings.flow = flow;
+            let v = layout_page(s, 7, &settings).unwrap().points;
+            assert_eq!(h.len(), v.len(), "{s}");
+            for (p, q) in h.iter().zip(&v) {
+                assert_eq!((p.letter, p.pen_down), (q.letter, q.pen_down));
+                assert!((q.x - v[0].x + p.y - h[0].y).abs() < 1e-8, "{s}");
+                assert!((q.y - v[0].y - p.x + h[0].x).abs() < 1e-8, "{s}");
+            }
+        }
+    }
+}
+
+#[test]
+fn mixed_columns_finish_delayed_marks_before_the_next_cell() {
+    let g = render("日ite\u{301}本", Flow::VerticalRl);
+    let first = |idx| g.points.iter().find(|p| p.letter == idx).unwrap();
+    assert_eq!(first(1).pen_down, 0);
+    assert_eq!(first(2).pen_down, 1);
+    assert_eq!(first(3).pen_down, 1);
+    assert!(g.points.iter().all(|p| p.letter != 4));
+    let lifts = g
+        .points
+        .iter()
+        .filter(|p| p.pen_down == 0 && (1..=3).contains(&p.letter))
+        .map(|p| p.letter)
+        .collect::<Vec<_>>();
+    assert_eq!(lifts, [1, 1, 2, 3]);
+    assert!(g
+        .points
+        .windows(2)
+        .any(|p| p[0].letter == 3 && p[1].letter == 1));
+    assert_eq!(first(5).pen_down, 0);
+    assert!(g
+        .points
+        .iter()
+        .skip_while(|p| p.letter != 5)
+        .all(|p| p.letter == 5));
+    assert!(center(&g, 0).1 < center(&g, 1).1 && center(&g, 3).1 < center(&g, 5).1);
+}
+
+#[test]
+fn short_numbers_share_one_upright_cell_and_long_numbers_turn_sideways() {
+    for flow in [Flow::VerticalRl, Flow::VerticalLr] {
+        let g = render("日12月", flow);
+        let a = center(&g, 1);
+        let b = center(&g, 2);
+        assert!(a.0 < b.0 && (a.1 - b.1).abs() < 0.2);
+        let single = render("日1月", flow);
+        let reference = render("日本月", flow);
+        let y = center(&reference, 2).1;
+        assert!((center(&g, 3).1 - y).abs() < 0.05);
+        assert_eq!(center(&single, 2).1, y);
+        let (w, h) = extent(&render("1", flow));
+        assert!(h > 2. * w);
+        let long = render("123", flow);
+        assert!(center(&long, 0).1 < center(&long, 1).1);
+        assert!(center(&long, 1).1 < center(&long, 2).1);
+    }
+}
+
+#[test]
+fn vertical_ellipsis_has_three_centered_dots() {
+    let g = render("…", Flow::VerticalRl);
+    let dots = g
+        .points
+        .iter()
+        .filter(|p| p.pen_down == 0)
+        .collect::<Vec<_>>();
+    assert_eq!(dots.len(), 3);
+    assert!(dots.windows(2).all(|p| p[0].y < p[1].y));
+    assert!(dots.iter().all(|p| (p.x - 0.66).abs() < 0.03));
 }

@@ -53,6 +53,7 @@ fn draw_cell(c: char, index: u32, vertical: bool) -> Result<Gesture, LayoutError
             '字'=>"9 1 11 3;3 4 2 8;3 5 18 4 16 7;6 8 14 7 10 11;10 11 q 13 22 7 17;2 13 18 12",
             '。'=>"5 15 c 1 15 1 19 5 19 c 8 19 8 15 5 15",
             '、'=>"2 14 q 5 15 6 18",
+            '…' if vertical => "10 3 10 4;10 9 10 10;10 15 10 16",
             '・'=>"10 9 10 11",
             'ー'=>"2 10 q 8 11 18 10",
             '「'=>"17 2 10 2 10 17",
@@ -69,7 +70,8 @@ fn draw_cell(c: char, index: u32, vertical: bool) -> Result<Gesture, LayoutError
             part(path, 0., 0., 20., 20.);
         }
     }
-    if vertical && matches!(c, '「' | '」' | '『' | '』' | '（' | '）' | 'ー') {
+    if vertical && unicode_vo::char_orientation(c) == unicode_vo::Orientation::TransformedOrRotated
+    {
         // Clockwise around grid point (10, 10), with y increasing downwards.
         for p in &mut pen.points {
             (p.x, p.y) = (4. * 0.066 - p.y, p.x - 16. * 0.066);
