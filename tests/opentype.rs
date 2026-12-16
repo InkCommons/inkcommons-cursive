@@ -113,7 +113,7 @@ fn movement_is_independent_of_substitution() {
 #[test]
 fn missing_or_incompatible_gestures_never_drop_text() {
     let font = GestureFont::new(FONT).unwrap();
-    for s in ["li☃", "e\u{301}", "lit\n", "Hello"] {
+    for s in ["li☃", "e\u{303}", "lit\n", "aΩ"] {
         assert!(
             matches!(
                 font.layout(s, Settings::default()),
@@ -135,11 +135,12 @@ fn missing_or_incompatible_gestures_never_drop_text() {
         Err(Error::MissingGestures)
     ));
     for (offset, value, expected) in [
-        (data + 1, 2, Error::UnsupportedVersion),
+        (data + 1, 3, Error::UnsupportedVersion),
         (data + 2, 255, Error::InvalidGestures),
         (data + 6, 255, Error::InvalidGestures),
         (data + 4, 255, Error::InvalidGestures),
-        (data + 28, 127, Error::InvalidGestures),
+        (data + 17, 1, Error::InvalidGestures), // A space cannot have extra strokes.
+        (data + 30, 127, Error::InvalidGestures),
     ] {
         broken.copy_from_slice(FONT);
         broken[offset] = value;
@@ -154,4 +155,128 @@ fn missing_or_incompatible_gestures_never_drop_text() {
         GestureFont::new(&broken),
         Err(Error::InvalidGestures)
     ));
+}
+
+#[test]
+fn capital_context_follows_the_french_engine() {
+    use inkcommons_cursive::OrnateCapitals::*;
+    let font = GestureFont::new(FONT).unwrap();
+    let ids = |ornate_capitals| {
+        font.layout(
+            "A AA. A",
+            Settings {
+                ornate_capitals,
+                ..Settings::default()
+            },
+        )
+        .unwrap()
+        .glyphs
+        .iter()
+        .map(|g| g.glyph)
+        .collect::<Vec<_>>()
+    };
+    let (a, b) = (ids(Always)[0], ids(Never)[0]);
+    assert_ne!(a, b);
+    assert_eq!(
+        ids(Sentence),
+        [a, 1, b, b, plan(".", true, true).glyphs[0].glyph, 1, a]
+    );
+    assert_eq!(ids(Word)[2..4], [a, b]);
+    let chat = plan("ChatGPT répond.", true, true);
+    let plain = font
+        .layout(
+            "ChatGPT répond.",
+            Settings {
+                ornate_capitals: Never,
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+    assert!(chat.glyphs[3].advance > plan("t", true, true).glyphs[0].advance);
+    assert_ne!(chat.glyphs[0], plain.glyphs[0]);
+    assert_eq!(&chat.glyphs[4..7], &plain.glyphs[4..7]);
+    let end = chat
+        .points
+        .iter()
+        .filter(|p| p.letter < 7)
+        .map(|p| p.x)
+        .fold(0., f64::max);
+    let start = chat
+        .points
+        .iter()
+        .filter(|p| p.letter >= 8)
+        .map(|p| p.x)
+        .fold(f64::INFINITY, f64::min);
+    assert!(start - end > 0.4);
+}
+
+#[test]
+fn joins_preserve_height_and_continuity() {
+    assert_eq!(strokes(&plan("InkCommons", true, true)), [0, 3]);
+    let font = GestureFont::new(FONT).unwrap();
+    let alphabet = "abcdefghijklmnopqrstuvwxyzàâäçéèêëîïôöùûüÿæœ";
+    for a in alphabet.chars() {
+        for b in alphabet.chars() {
+            let text = format!("{a}{b}");
+            let run = font.layout(&text, Settings::default()).unwrap();
+            let at = run.points.iter().position(|p| p.letter == 1).unwrap();
+            assert_eq!(run.points[at].pen_down, u8::from(a != 'q'), "{text}");
+            if a != 'q' {
+                let height = if "obvwôö".contains(a) { 0.84 } else { 0.09 };
+                assert!(
+                    (run.points[at - 1].y + 0.42 * height).abs() < 0.001,
+                    "{text}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn marks_follow_their_letter_and_precede_punctuation() {
+    let a = plan("été!", true, true);
+    let b = plan("e\u{301}te\u{301}!", true, true);
+    assert_eq!(
+        b.glyphs.iter().map(|g| g.cluster).collect::<Vec<_>>(),
+        [0, 2, 3, 5]
+    );
+    assert_eq!(a.points.len(), b.points.len());
+    for (p, q) in a.points.iter().zip(&b.points) {
+        assert_eq!((p.x, p.y, p.time_ms), (q.x, q.y, q.time_ms));
+    }
+    assert_eq!(strokes(&b), [0, 0, 2, 3, 5, 5]);
+    for text in [
+        "ç",
+        "â",
+        "ï",
+        "Ç",
+        "É",
+        "x",
+        "œ",
+        "Æ",
+        "€",
+        "…",
+        "2 500 €",
+        "À Noël, Léa écrit.",
+    ] {
+        let run = plan(text, true, true);
+        for (i, c) in text.chars().enumerate().filter(|(_, c)| !c.is_whitespace()) {
+            assert!(
+                run.points
+                    .iter()
+                    .any(|p| p.letter == i as u32 && p.pen_down != 0),
+                "{c}"
+            );
+        }
+    }
+    assert_eq!(strokes(&plan("x€", true, true)), [0, 0, 1, 1, 1]);
+    for ch in ["ç", "â"] {
+        let run = plan(ch, true, true);
+        let last = run.points.iter().rposition(|p| p.pen_down == 0).unwrap();
+        let mark = &run.points[last..];
+        let (a, b) = (mark.first().unwrap(), mark.last().unwrap());
+        assert!(mark
+            .iter()
+            .any(|p| ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)).abs() > 0.002));
+    }
 }

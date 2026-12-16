@@ -10,7 +10,7 @@ Can a ligature preserve individual pen movements? Try **lit** and change one con
 
 [HarfRust](https://github.com/harfbuzz/harfrust) performs OpenType layout. The [archived RustyBuzz project](https://github.com/harfbuzz/rustybuzz#readme) recommends it. The locked build uses HarfRust 0.16.2 and read-fonts 0.47.0. No system HarfBuzz library is required by the Rust code.
 
-The font contains ordinary outlines, a GSUB ligature and a GPOS pair adjustment before a space following t. Its experimental `ICgs` table associates pen paths with components inside each glyph. InkCommons places those paths at the shaped origins and joins coincident endpoints. It schedules secondary strokes and computes pressure and time with the existing pen model. The same geometry can therefore produce distinct writing sequences. These are simulated samples. Preserve recorded input separately, for example in [InkML](https://www.w3.org/TR/InkML/).
+The font contains ordinary outlines. GSUB selects the li ligature, high entries after o, b, v and w, and initial forms for round letters. The ss01 stylistic set supplies ornate capitals. InkCommons selects it for existing uppercase letters at sentence starts by default. Choose word starts, always or never to compare. GPOS adjusts spacing after t before a space or a capital. Its experimental `ICgs` table associates pen paths with components inside each glyph. InkCommons places those paths at the shaped origins and joins coincident endpoints. It schedules secondary strokes and computes pressure and time with the existing pen model. The same geometry can therefore produce distinct writing sequences. These are simulated samples. Preserve recorded input separately, for example in [InkML](https://www.w3.org/TR/InkML/).
 
 ## Run locally
 
@@ -24,7 +24,9 @@ cargo build --locked --release --no-default-features --features opentype \
 python3 examples/opentype/package.py
 ```
 
-Open `target/gesture/inkcommons-harfrust.html` in a browser with WebAssembly enabled. All assets are embedded. The left panel draws the font's outlines with the browser at HarfRust's cluster origins and labels each cluster with its glyph ID. The right panel follows the timestamped samples. Use the slider to inspect pen lifts. The bridge loads only the fixture. The build targets WebAssembly without enabling execution of font-supplied code.
+Open `target/gesture/inkcommons-harfrust.html` in a browser with WebAssembly enabled. All assets are embedded. Type a single line or choose a sample. The upper panel draws the outlines at HarfRust's cluster origins and labels each cluster with its glyph ID. The lower panel follows the timestamped samples. Both panels keep their scale while typing and scroll together. The browser uses private cmap aliases starting at U+E001 to display selected glyphs with contextual substitutions disabled. These aliases are specific to the study and are rejected as source text.
+
+Try **InkCommons** to see how the initial I connects to n. Compare **ChatGPT répond.** under the sentence and always settings. Try **À Noël, Léa écrit.** for accents and **2 lauréats, 2 500 €** for multiple-stroke symbols. Use the slider to inspect pen lifts. The bridge loads only the fixture. The build targets WebAssembly without enabling execution of font-supplied code.
 
 ## Rust API
 
@@ -39,20 +41,21 @@ assert_eq!(run.points.iter().filter(|p| p.pen_down == 0).count(), 3);
 
 Reuse the parsed font between runs. Cluster and letter indices count Unicode scalars. Positions in `glyphs` use font units. Pen coordinates use em units with positive y down. Changing speed, crossbar direction or mark timing leaves the glyph plan unchanged.
 
-## Scope of ICgs version 1
+## Scope of ICgs versions 1 and 2
 
 This is a local [custom OpenType table](https://learn.microsoft.com/en-us/typography/opentype/spec/otff#font-tables). The tag and layout are experimental. A conventional font alone cannot tell us when its designer would lift a pen. Even [animated SVG glyphs](https://learn.microsoft.com/en-us/typography/opentype/spec/svg) need an explicit mapping to recover letter-level movement from an animation.
 
 All fields are big-endian and packed without internal padding.
 
-- The header contains the version (u16, 1), record count (u16, 1–512).
+- The header contains the version (u16, 1 or 2) and record count (u16, 1–512).
 - Each record contains a unique nonzero glyph ID (u16), component count (u16, 1–8), then the components in source order.
 - Each component contains a source scalar (u32), body point count (u16, 2–1024), mark count (u16, 0–4), body polyline, then one pair of endpoints per mark. Space has zero points and zero marks.
+- Version 2 appends an extra stroke count (u16, 0–7) to each component. Each extra stroke starts with a point count (u16, at least 2) followed by its polyline. These strokes belong to the body and are drawn immediately. The body and its extra strokes share a 1,024-point limit. Spaces have no extra strokes. Version 1 omits this field.
 - Each point stores signed x and y (i16 each) relative to the glyph origin, positive y up, bounded to two em on each axis.
 
 Use trusted, single-face fonts up to 4 MiB. Subsetting or renumbering glyphs requires regenerating the table. The reader rejects missing tables, invalid records, unsupported text and mismatches between shaped clusters and source components. It never silently skips an unsupported character. The caller can keep using ordinary text on error.
 
-Only horizontal, left-to-right runs of up to 128 scalars with contiguous clusters are in scope. The fixture covers space and **e i l r t u m é** with precomposed é. It uses medial joins, fixed geometry and a single shape per character apart from the ligature. Reordering, arbitrary combining marks, variable fonts, right-to-left and vertical writing need separate designs. This feature is independent of the existing multiscript engine.
+Only horizontal, left-to-right runs of up to 128 scalars with contiguous clusters are in scope. The version 2 fixture has 155 input characters, including the French alphabet, œ and æ, digits, common punctuation, the euro sign and four spaces. French decomposed accents supported by the native planner are composed before shaping while retaining the original base index. Most letters use the native hand's medial paths with fixed geometry, two standardized exit heights and no separate terminal flourish. The prototype does not aim for exact parity with the native French planner. Reordering, arbitrary combining marks, variable fonts, right-to-left and vertical writing need separate designs. This feature is independent of the existing multiscript engine.
 
 ## Reproduce the fixture and comparison
 
@@ -69,4 +72,6 @@ PYTHONPATH=python INKCOMMONS_CURSIVE_LIBRARY="$PWD/target/debug/libinkcommons_cu
 python examples/opentype/compare.py
 ```
 
-The check compares glyph IDs, scalar cluster indices and horizontal advances from HarfBuzz via uharfbuzz and the compiled HarfRust example. It covers every nonblank string of length 1–3 from the fixture, plus five longer samples, with ligatures enabled and disabled. This checks 1,642 cases on one font. Stroke order, speed, pressure, malformed tables and unsupported input have separate Rust tests.
+The check compares glyph IDs, scalar cluster indices and horizontal advances from HarfBuzz via uharfbuzz and the compiled HarfRust example. It covers 3,827 cases on this font. These include the original short corpus, all 155 input characters followed by l, every pair of the 44 lowercase letters, and 13 samples with two ligature settings and four capital settings. Stroke order, speed, pressure, malformed tables and unsupported input have separate Rust tests.
+
+With Playwright and its Chromium executable available, run `node examples/opentype/check.cjs` after packaging. This opens the local HTML file, tests typing, playback, settings, unsupported text and narrow screens, checks for network requests and saves screenshots under `target/gesture/`.

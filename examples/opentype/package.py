@@ -1,4 +1,5 @@
 """Bundle the study as one offline HTML file after the release Wasm build."""
+
 from base64 import b64encode
 from pathlib import Path
 

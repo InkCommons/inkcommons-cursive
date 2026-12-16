@@ -6,28 +6,32 @@
 <style>
 *{box-sizing:border-box}
 :root{--ink:#212822;--paper:#f8f6ef;--accent:#ac3823;--rule:#d8d6ca}
-body{margin:0 auto;padding:4vh 5vw;max-width:1180px;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+body{margin:0 auto;padding:2vh 5vw;max-width:1180px;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 header,.row,.controls,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 header{padding-bottom:14px;border-bottom:1px solid var(--ink)}
 strong,h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.04}
 strong{font-size:26px;letter-spacing:-.04em}
 strong:before{content:"";display:inline-block;background:var(--accent);width:15px;height:15px;border-radius:50%;margin-right:10px}
-h1{font-size:clamp(38px,6vw,72px);letter-spacing:-.05em;margin:36px 0 12px}
+h1{font-size:clamp(36px,5vw,58px);letter-spacing:-.05em;margin:22px 0 10px}
 h2{font-size:26px;margin:0}
 small,footer,.tag{font:12px/1.5 ui-monospace,monospace;letter-spacing:.055em;text-transform:uppercase}
 p{margin:0 0 24px;color:#565c54}
-.controls{justify-content:flex-start;gap:16px 34px;border-top:1px solid var(--rule);padding:16px 0}
+.controls{justify-content:flex-start;gap:10px 24px;padding:13px 0}
 label{display:flex;align-items:center;gap:10px;font-size:15px}
 select,button{font:inherit;color:inherit;padding:6px 12px;border:1px solid #b9b9af;border-radius:5px;background:#fffefa;cursor:pointer}
 input{accent-color:var(--accent);margin:0;cursor:pointer}
 input[type=checkbox]{width:17px;height:17px}
-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid var(--rule);background:#fffefa}
-section{padding:22px;display:flex;flex-direction:column}
-section+section{border-left:1px solid var(--rule)}
-.tag{color:var(--accent)}
-canvas{display:block;width:100%;height:238px;margin:8px 0}
-.details{display:flex;gap:5px;flex-wrap:wrap;font:14px/1.5 ui-monospace,monospace;min-height:32px}
-.details span{padding:4px 8px;background:#efeee6;border-radius:4px}
+#entry{display:flex;gap:12px;flex-wrap:wrap}
+#sample{flex:1;min-width:0;width:100%;padding:10px 12px;font:18px Georgia,serif;cursor:text;border:1px solid #b9b9af;border-radius:5px;background:#fffefa;color:inherit}
+#status{color:var(--accent);margin-bottom:8px}
+#sheet{overflow-x:auto;border:1px solid var(--rule);background:#fffefa;container-type:inline-size}
+.panel{width:100cqw;position:sticky;left:0;padding:14px 18px 0}
+.panel+.panel{border-top:1px solid var(--rule)}
+.row{flex-wrap:nowrap}
+.tag{color:var(--accent);white-space:nowrap}
+canvas{display:block;width:100%;height:187px}
+.details{display:flex;gap:5px;overflow-x:auto;white-space:nowrap;font:13px/1.5 ui-monospace,monospace;scrollbar-width:thin}
+.details span{padding:3px 7px;background:#efeee6;border-radius:4px}
 .details span.active{background:#ffdfd0;color:#89280e}
 .playback{display:flex;gap:18px;align-items:center;padding:18px 0}
 button{color:white;background:var(--ink);border:0;width:105px;padding:10px 0}
@@ -36,29 +40,43 @@ input[type=range]{min-width:40px;flex:1}
 output{font:14px ui-monospace,monospace}
 footer{padding-top:12px;border-top:1px solid var(--rule);color:#68695e}
 @media(max-width:740px){
- main{grid-template-columns:1fr}section{padding:14px}section+section{border-left:none;border-top:1px solid var(--rule)}
+ .panel{padding:12px 10px 0}.row{display:grid;grid-template-columns:1fr auto;gap:6px}.details{grid-column:span 2}
+ header small{font-size:10px}h2{font-size:22px}.controls label{font-size:14px}.controls{gap:8px 18px}
+ #sample{flex-basis:100%}#entry{gap:6px}.controls select{padding:5px}p{margin-bottom:12px}
  canvas{height:150px}h1{margin-top:20px}.playback{gap:8px}button{width:80px}output{font-size:12px}
 }
 </style>
 <header><strong>InkCommons</strong><small>Research notebook / 01</small></header>
 <h1>From glyphs to gestures</h1>
-<p>Switch the <i>li</i> ligature on and off. Then change when the pen dots the <i>i</i> and crosses the <i>t</i>.</p>
+<p>Type in French to compare the font with the moving pen. Try “lit” to see how a ligature affects the writing.</p>
+<div id="entry">
+  <input id="sample" type="text" aria-label="French text" value="InkCommons" maxlength="128" spellcheck="false">
+  <select id="examples" aria-label="Writing examples">
+    <option value="">Try an example…</option>
+    <option>lit</option><option>InkCommons</option><option>ChatGPT répond.</option>
+    <option>À Noël, Léa écrit.</option><option>Un cœur à l’œuvre</option>
+    <option>2 lauréats, 2 500 €</option><option>Été à Paris !</option><option>été lit</option>
+  </select>
+</div>
 <div class="controls">
-  <label>Text <select id="sample"><option>lit</option><option>elle lit</option><option>été lit</option><option>lit elle</option><option>lire</option><option>mille</option></select></label>
+  <label>Ornate capitals <select id="capitals"><option value="0">Sentence starts</option><option value="1">Word starts</option><option value="2">Always</option><option value="3">Never</option></select></label>
   <label><input id="liga" type="checkbox" checked>Use the li ligature</label>
   <label>Place marks <select id="timing"><option value="word">After each word</option><option value="letter">After each letter</option></select></label>
 </div>
-<main>
-  <section>
-    <div class="row"><h2>OpenType</h2><span class="tag" id="count"></span></div>
+<div id="status" role="status"></div>
+<main id="sheet" aria-label="Font and pen comparison">
+ <div id="track">
+  <section class="panel">
+    <div class="row"><h2>OpenType</h2><span class="tag" id="count"></span>
+      <div class="details" id="glyphs" aria-label="HarfRust glyph IDs"></div></div>
     <canvas id="type" role="img" aria-label="Static font outlines"></canvas>
-    <div class="details" id="glyphs" aria-label="HarfRust glyph IDs"></div>
   </section>
-  <section>
-    <div class="row"><h2>InkCommons</h2><span class="tag" id="strokes"></span></div>
+  <section class="panel">
+    <div class="row"><h2>InkCommons</h2><span class="tag" id="strokes"></span>
+      <div class="details" id="steps" aria-label="Pen strokes"></div></div>
     <canvas id="ink" role="img" aria-label="Pen trajectory with simulated pressure"></canvas>
-    <div class="details" id="steps" aria-label="Pen strokes"></div>
   </section>
+ </div>
 </main>
 <div class="playback">
   <button id="play" disabled>Replay</button>
@@ -69,21 +87,35 @@ footer{padding-top:12px;border-top:1px solid var(--rule);color:#68695e}
 <script type="module">
 const el = id => document.getElementById(id);
 const bytes = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
-const face = new FontFace('InkStudy', bytes('@@FONT@@'));
+const face = new FontFace('InkStudy', bytes('@@FONT@@'), {featureSettings:'"calt" 0'});
 const wasm = WebAssembly.instantiate(bytes('@@WASM@@'));
 const play = el('play'), seek = el('seek'), sample = el('sample');
-let api, points, width, starts, frame, time, duration, pieces;
+const sheet = el('sheet'), track = el('track');
+let api, points, width, starts, frame, time, duration, pieces, text = '';
+let scale, origin, offset;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+function measure() {
+  const canvas = el('type');
+  scale = canvas.clientHeight / 2.45;
+  origin = Math.max(16, (canvas.clientWidth - width * scale) / 2);
+  track.style.width = Math.max(sheet.clientWidth, width * scale + 90) + 'px';
+}
 
 function context(id) {
   const canvas = el(id);
   const ratio = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  const scale = Math.min(h / 1.55, (w - 30) / width);
-  const x = (w - width * scale) / 2, y = (h + 1.14 * scale) / 2;
-  canvas.width = Math.round(w * ratio);
-  canvas.height = Math.round(h * ratio);
+  const x = origin - sheet.scrollLeft, y = 1.57 * scale;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
+    canvas.width = Math.round(w * ratio);
+    canvas.height = Math.round(h * ratio);
+  }
   const ctx = canvas.getContext('2d');
-  ctx.scale(ratio, ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineWidth = 1;
+  ctx.lineCap = 'butt';
   ctx.strokeStyle = '#e5e3d8';
   for (const level of [0, -.42, -1.17]) {
     const at = Math.round(y + level * scale) + .5;
@@ -94,21 +126,34 @@ function context(id) {
   return ctx;
 }
 
-function redraw() {
+function outlines() {
+  offset = sheet.scrollLeft;
   const ctx = context('type');
   ctx.fillStyle = '#212822';
   ctx.font = '100px InkStudy';
   ctx.scale(.01, .01);
-  // Shape each cluster in isolation and place it at HarfRust's origin.
-  // This keeps the browser from applying a second round of pair kerning.
-  for (const [piece, origin] of pieces) ctx.fillText(piece, 100 * origin, 0);
+  // Private cmap aliases address the exact GSUB results without reshaping.
+  for (const [gid, x] of pieces) ctx.fillText(String.fromCodePoint(0xE000 + gid), 100 * x, 0);
+}
+
+function redraw() {
+  if (!points) return;
+  measure();
+  outlines();
   draw(time);
 }
 
-function draw(ms) {
+function draw(ms, follow = false) {
   time = ms;
   seek.value = ms;
   el('clock').value = (ms / 1000).toFixed(2) + ' / ' + (duration / 1000).toFixed(2) + ' s';
+  if (frame || follow) {
+    const next = points.find(p => p[3] >= ms) ?? points.at(-1);
+    const at = origin + next[0] * scale;
+    if (at - sheet.scrollLeft > sheet.clientWidth - 80 || at < sheet.scrollLeft + 8)
+      sheet.scrollLeft = Math.max(0, at - sheet.clientWidth / 2);
+  }
+  if (offset !== sheet.scrollLeft) outlines();
   const ctx = context('ink');
   ctx.strokeStyle = '#212822';
   ctx.lineCap = 'round';
@@ -119,7 +164,7 @@ function draw(ms) {
     const fraction = Math.min(1, (ms - start) / (end - start));
     x = ax + fraction * (bx - ax);
     y = ay + fraction * (by - ay);
-    if (down) {
+    if (down && origin + x * scale >= offset - 10 && origin + x * scale <= offset + sheet.clientWidth) {
       ctx.lineWidth = .006 + .024 * (p + pressure);
       ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(x, y); ctx.stroke();
     }
@@ -147,6 +192,7 @@ function run() {
   }
   play.textContent = 'Pause';
   frame = requestAnimationFrame(tick);
+  draw(time === duration ? 0 : time);
 }
 
 function chip(parent, label) {
@@ -155,54 +201,99 @@ function chip(parent, label) {
   el(parent).append(span);
 }
 
-function layout(animate) {
+function clear(message) {
+  points = null;
+  play.disabled = seek.disabled = true;
+  track.style.width = '100%';
+  for (const id of ['type', 'ink']) el(id).width = 0;
+  for (const id of ['count', 'glyphs', 'strokes', 'steps', 'clock']) el(id).replaceChildren();
+  el('status').textContent = message;
+}
+
+function layout(typing = false, initial = false) {
   stop();
-  const text = sample.value;
-  const liga = el('liga').checked;
+  const before = text;
+  text = sample.value;
   const input = new TextEncoder().encode(text);
+  if (!text.trim()) return clear('Enter a word or a sentence.');
+  if (input.length > 512 || [...text].length > 128) return clear('Use up to 128 characters.');
   new Uint8Array(api.memory.buffer, api.input(), input.length).set(input);
-  const n = api.write(input.length, liga, el('timing').value === 'word');
-  if (!n) throw new Error('Unsupported text');
+  const n = api.write(input.length, el('liga').checked, el('timing').value === 'word',
+                      Number(el('capitals').value));
+  if (!n) return clear('This font covers French letters, numbers and common punctuation. Check the text above.');
+  play.disabled = seek.disabled = false;
+  el('status').textContent = '';
   const data = new Float64Array(api.memory.buffer, api.points(), n * 6);
   points = Array.from({length:n}, (_, i) => data.subarray(i * 6, i * 6 + 6));
   const count = api.glyph_count();
   const glyphs = new Int32Array(api.memory.buffer, api.glyphs(), count * 3);
-  el('count').textContent = count + ' glyphs';
+  el('count').textContent = count + (count === 1 ? ' glyph' : ' glyphs');
   el('glyphs').replaceChildren();
   width = 0;
   pieces = [];
+  const chars = [...text];
   for (let i = 0; i < glyphs.length; i += 3) {
-    const piece = text.slice(glyphs[i+1], glyphs[i+4]);
-    pieces.push([piece, width]);
-    chip('glyphs', (piece === ' ' ? '␣' : piece) + ' · ' + glyphs[i]);
+    const piece = chars.slice(glyphs[i+1], glyphs[i+4]).join('');
+    pieces.push([glyphs[i], width]);
+    chip('glyphs', (piece.trim() ? piece : '␣') + ' · ' + glyphs[i]);
     width += glyphs[i+2] / 2048;
   }
   el('steps').replaceChildren();
   starts = [];
   let previous = -1;
-  for (const [, , , ms, down, index] of points) {
+  for (const [, y, , ms, down, index] of points) {
     if (!down) {
-      const mark = index <= previous && {i:'dot', t:'bar', é:'accent'}[text[index]];
-      chip('steps', mark || 'body');
+      const ch = text.slice(index, index + 2).normalize('NFC')[0];
+      const base = ch.normalize('NFD')[0];
+      let label = 'body';
+      if (index <= previous) {
+        label = 'stroke';
+        if ('ij'.includes(ch)) label = 'dot';
+        else if ('çÇ'.includes(ch) && y > -.1) label = 'cedilla';
+        else if (ch !== base && y < (base === base.toUpperCase() ? -1.12 : -.48)) label = 'accent';
+        else if ('tAFZ'.includes(base)) label = 'bar';
+      }
+      chip('steps', label);
       starts.push(ms);
     }
     previous = Math.max(previous, index);
   }
   el('strokes').textContent = starts.length + (starts.length === 1 ? ' stroke' : ' strokes');
   seek.max = time = duration = points.at(-1)[3];
+  const oldOffset = sheet.scrollLeft;
+  sheet.scrollLeft = 0;
   redraw();
+  if (typing && before && (reduced.matches || text.length < before.length)) {
+    sheet.scrollLeft = text.startsWith(before) ? sheet.scrollWidth : oldOffset;
+  }
   stop();
-  if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) run();
+  // Appending text resumes at the new letter even when it completes a ligature.
+  if (!initial && !reduced.matches && (!typing || text.length >= before.length)) {
+    if (typing && text.startsWith(before)) {
+      const index = points.findIndex(p => p[5] >= [...before].length);
+      if (index < 0) return;
+      time = points[Math.max(0, index - 1)][3];
+    }
+    run();
+  }
 }
 
 try {
   document.fonts.add(await face.load());
   api = (await wasm).instance.exports;
-  layout(false);
-  play.disabled = false;
+  layout(false, true);
   play.onclick = () => frame ? stop() : run();
-  seek.oninput = () => { draw(seek.valueAsNumber); stop(); };
-  for (const id of ['sample','liga','timing']) el(id).onchange = () => layout(true);
+  seek.oninput = () => { draw(seek.valueAsNumber, true); stop(); };
+  sample.oninput = event => { if (!event.isComposing && text !== sample.value) layout(true); };
+  sample.oncompositionend = () => { if (text !== sample.value) layout(true); };
+  el('examples').onchange = event => {
+    if (!event.target.value) return;
+    sample.value = event.target.value;
+    event.target.value = '';
+    layout();
+  };
+  for (const id of ['liga','timing','capitals']) el(id).onchange = () => layout();
+  sheet.onscroll = () => { if (points && offset !== sheet.scrollLeft) { outlines(); draw(time); } };
   window.addEventListener('resize', redraw);
 } catch (error) {
   el('clock').value = 'Study unavailable';
