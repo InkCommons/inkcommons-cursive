@@ -18,6 +18,27 @@ python3 examples/preview.py 'Il était une fois' --slant 0.04 --variation 0.5 \
 
 The script saves a PNG and an animated GIF. Use `--still` to skip the animation. The renderer samples elapsed time and interpolates the tip between points. GIF delays are rounded to 10 ms and the last frame holds for one second. Long previews use a lower frame rate.
 
+## Choose a hand
+
+Use `--hand everyday`, `connected` (default), `anglaise`, `ronde` or `manuscript`. These [interpretations of different writing traditions](docs/french-hands.md) vary the letter paths, pen settings and directional ink weight. Use the same seed to compare them.
+
+```sh
+python3 examples/preview.py InkCommons --hand anglaise --output /tmp/anglaise
+python3 examples/specimens.py --output /tmp/five-hands
+```
+
+The second command produces an offline HTML player and a PNG comparison sheet. Use `--fonts` for the DejaVu font directory on other systems.
+
+```python
+from inkcommons_cursive import hand_pen, layout_text
+
+pen = hand_pen('ronde')
+pen.speed = 1.15
+points = layout_text('La plume', seed=7, options=pen, hand='ronde')
+```
+
+Omit `options` to use the selected hand's recommended settings. A supplied options object replaces the full pen preset. In Rust, use `layout_french_hand(text, seed, &hand.pen(), &FrenchStyle::default(), hand)` with a `FrenchHand` variant.
+
 ## Generate a gesture
 
 ```python
@@ -31,7 +52,7 @@ end = points[-1].time_ms
 frames = masks(points, (end * i / 120 for i in range(121)))
 ```
 
-`masks` yields grayscale Pillow images with white ink on black, suitable for compositing. The Rust entry points are `layout_text`, `layout_text_with_options` and `layout_french`. The two existing C layout functions retain their ABI. Rebuild before using the updated Python wrapper, which calls `inkcommons_layout_french_v1`. Set `INKCOMMONS_CURSIVE_LIBRARY` to load a different compatible build.
+`masks` yields grayscale Pillow images with white ink on black, suitable for compositing. The original Rust entry points are `layout_text`, `layout_text_with_options` and `layout_french`. Existing C layout functions retain their ABI and use the connected hand. Rebuild before using the updated Python wrapper, which calls `inkcommons_hand_pen` and `inkcommons_layout_french_v2`. Set `INKCOMMONS_CURSIVE_LIBRARY` to load a different compatible build.
 
 Use the returned order for playback. The y axis points down. A point with `pen_down == 0` starts a new path at its own position. Never connect it to the preceding position. `letter` is the zero-based character index in the input, including spaces. It can decrease when the pen returns to dot an earlier letter. Follow `time_ms` and keep the original sequence.
 
@@ -39,7 +60,7 @@ Supported inputs are the 26 lowercase Latin letters, `àâäçéèêëîïôöù
 
 ## Parameters
 
-All numeric values must be finite. Ranges include both endpoints.
+The table lists defaults for the connected hand. All numeric values must be finite. Ranges include both endpoints.
 
 | Pen option | Default | Range | Effect |
 | --- | --- | --- | --- |

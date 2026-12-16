@@ -1,11 +1,13 @@
 //! Synthetic French cursive gestures and independent raster tracing primitives.
 
+mod hands;
 mod handwriting;
+pub use hands::FrenchHand;
 mod letters;
 
 pub use handwriting::{
-    layout_french, layout_text, layout_text_with_options, CursiveOptions, FrenchStyle, LayoutError,
-    PenPoint,
+    layout_french, layout_french_hand, layout_text, layout_text_with_options, CursiveOptions,
+    FrenchStyle, LayoutError, PenPoint,
 };
 
 use std::collections::{BTreeMap, HashSet};
@@ -200,7 +202,7 @@ pub unsafe extern "C" fn inkcommons_layout_text(
         len,
         seed,
         &CursiveOptions::default(),
-        &FrenchStyle::default(),
+        (&FrenchStyle::default(), FrenchHand::Connected),
         output,
         capacity,
     )
@@ -230,7 +232,7 @@ pub unsafe extern "C" fn inkcommons_layout_text_with_options(
         len,
         seed,
         &*options,
-        &FrenchStyle::default(),
+        (&FrenchStyle::default(), FrenchHand::Connected),
         output,
         capacity,
     )
@@ -263,7 +265,66 @@ pub unsafe extern "C" fn inkcommons_layout_french_v1(
     if options.is_null() || options_size != std::mem::size_of::<FrenchOptionsV1>() {
         return -1;
     }
-    let options = &*options;
+    layout_hand_ffi(
+        text,
+        len,
+        seed,
+        &*options,
+        FrenchHand::Connected,
+        output,
+        capacity,
+    )
+}
+
+/// Get the recommended pen settings of a named hand by ID.
+///
+/// # Safety
+/// `out` must point to a writable and aligned CursiveOptions.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_hand_pen(hand: u32, out: *mut CursiveOptions) -> i32 {
+    let Some(hand) = FrenchHand::from_id(hand) else {
+        return -1;
+    };
+    if out.is_null() {
+        return -1;
+    }
+    out.write(hand.pen());
+    0
+}
+
+/// Generate a named hand while keeping the v1 pen and join options intact.
+///
+/// # Safety
+/// The same pointer contract as `inkcommons_layout_french_v1` applies.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_layout_french_v2(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    hand: u32,
+    options: *const FrenchOptionsV1,
+    options_size: usize,
+    output: *mut PenPoint,
+    capacity: usize,
+) -> isize {
+    let Some(hand) = FrenchHand::from_id(hand) else {
+        return -1;
+    };
+    if options.is_null() || options_size != std::mem::size_of::<FrenchOptionsV1>() {
+        return -1;
+    }
+    layout_hand_ffi(text, len, seed, &*options, hand, output, capacity)
+}
+
+unsafe fn layout_hand_ffi(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    options: &FrenchOptionsV1,
+    hand: FrenchHand,
+    output: *mut PenPoint,
+    capacity: usize,
+) -> isize {
     if options.flags & !3 != 0 {
         return -1;
     }
@@ -272,7 +333,15 @@ pub unsafe extern "C" fn inkcommons_layout_french_v1(
         defer_marks: options.flags & 2 == 0,
         o_exit: options.o_exit,
     };
-    layout_text_ffi(text, len, seed, &options.pen, &style, output, capacity)
+    layout_text_ffi(
+        text,
+        len,
+        seed,
+        &options.pen,
+        (&style, hand),
+        output,
+        capacity,
+    )
 }
 
 unsafe fn layout_text_ffi(
@@ -280,7 +349,7 @@ unsafe fn layout_text_ffi(
     len: usize,
     seed: u64,
     options: &CursiveOptions,
-    style: &FrenchStyle,
+    (style, hand): (&FrenchStyle, FrenchHand),
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
@@ -291,7 +360,7 @@ unsafe fn layout_text_ffi(
         Ok(value) => value,
         Err(_) => return -1,
     };
-    let result = match layout_french(source, seed, options, style) {
+    let result = match layout_french_hand(source, seed, options, style, hand) {
         Ok(value) => value,
         Err(LayoutError::InvalidOptions) => return -1,
         Err(_) => return -2,

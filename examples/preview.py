@@ -3,7 +3,7 @@ import argparse
 from math import ceil
 from pathlib import Path
 from PIL import ImageOps
-from inkcommons_cursive import CursiveOptions, FrenchStyle, layout_text
+from inkcommons_cursive import HANDS, CursiveOptions, FrenchStyle, hand_pen, layout_text
 from inkcommons_cursive.render import masks
 
 
@@ -12,17 +12,20 @@ def main():
     parser.add_argument('text', nargs='?', default='InkCommons')
     parser.add_argument('--output', type=Path, default=Path('cursive-preview'))
     parser.add_argument('--seed', type=int, default=7)
+    parser.add_argument('--hand', choices=HANDS, default='connected')
     for name, _ in CursiveOptions._fields_:
-        parser.add_argument('--'+name.replace('_', '-'), type=float,
-                            default=getattr(CursiveOptions(), name))
+        parser.add_argument('--'+name.replace('_', '-'), type=float)
     parser.add_argument('--o-exit', type=float, default=FrenchStyle.o_exit)
     parser.add_argument('--lift-before-rounds', action='store_true')
     parser.add_argument('--immediate-marks', action='store_true')
     parser.add_argument('--still', action='store_true', help='Only save the PNG')
     args = parser.parse_args()
-    options = CursiveOptions(**{k: getattr(args,k) for k,_ in CursiveOptions._fields_})
+    options = hand_pen(args.hand)
+    for name, _ in CursiveOptions._fields_:
+        if getattr(args, name) is not None:
+            setattr(options, name, getattr(args, name))
     style = FrenchStyle(args.o_exit, args.lift_before_rounds, not args.immediate_marks)
-    points = layout_text(args.text, args.seed, options, style=style)
+    points = layout_text(args.text, args.seed, options, style=style, hand=args.hand)
     end = points[-1].time_ms
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # Bound the number of frames for long text or slow playback.

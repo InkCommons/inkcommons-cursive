@@ -1,5 +1,6 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
 use crate::letters::{self, Cubic, Point};
+use crate::FrenchHand;
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
 /// `pen_down == 0` is an explicit pen lift; pressure and timing are synthetic.
@@ -176,7 +177,7 @@ fn distance(a: Point, b: Point) -> f64 {
 // Integrate motion in writing coordinates before the optional display shear.
 // Over a short arc, compare incoming/outgoing directions. Slow down in tight
 // bends and taper at lifts. Filtering is by distance, independent of knot count.
-fn dynamics(points: &mut [PenPoint], options: &CursiveOptions) {
+fn dynamics(points: &mut [PenPoint], options: &CursiveOptions, hand: FrenchHand) {
     let mut time = 0.;
     let mut previous = None;
     for stroke in points.chunk_by_mut(|_, b| b.pen_down != 0) {
@@ -213,7 +214,7 @@ fn dynamics(points: &mut [PenPoint], options: &CursiveOptions) {
                 time += (ds * (192. + 183. * bend.sqrt() + 110. * (1. - taper))).max(0.001);
             }
             let direction = unit(a, c);
-            let weight = (direction.1 - 0.18 * direction.0).clamp(0., 1.).powf(1.35);
+            let weight = hand.weight(direction);
             load += (weight - load) * (1. - (-ds / 0.027).exp());
             let pressure = if length < 0.05 {
                 0.73
@@ -235,6 +236,17 @@ pub fn layout_french(
     seed: u64,
     options: &CursiveOptions,
     style: &FrenchStyle,
+) -> Result<Vec<PenPoint>, LayoutError> {
+    layout_french_hand(text, seed, options, style, FrenchHand::Connected)
+}
+
+/// Compose the selected letter forms with explicit pen and joining options.
+pub fn layout_french_hand(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    hand: FrenchHand,
 ) -> Result<Vec<PenPoint>, LayoutError> {
     if !options.valid() || !(0.40..=1.0).contains(&style.o_exit) {
         return Err(LayoutError::InvalidOptions);
@@ -270,8 +282,16 @@ pub fn layout_french(
             && !ch.is_uppercase()
             && !(style.lift_before_rounds && letters::round(ch));
         let high = joined && prev.is_some_and(letters::high);
-        let glyph = letters::glyph(ch, joined, high, terminal, style.o_exit, noise() * 0.055)
-            .ok_or(LayoutError::UnsupportedCharacter(ch))?;
+        let glyph = letters::glyph(
+            hand,
+            ch,
+            joined,
+            high,
+            terminal,
+            style.o_exit,
+            noise() * 0.055,
+        )
+        .ok_or(LayoutError::UnsupportedCharacter(ch))?;
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;
         let frame = Frame {
@@ -319,7 +339,7 @@ pub fn layout_french(
         cursor = pen.last.0;
         // A terminal s ends on the left of its bowl. Advance past the
         // bowl before a space or a new capital.
-        if ch == 's' && terminal {
+        if ch == 's' && terminal && hand == FrenchHand::Connected {
             cursor = frame.map((0.94, 0.)).0;
         }
         if ch == 'q' {
@@ -342,7 +362,7 @@ pub fn layout_french(
         }
         prev = (!boundary).then_some(ch);
     }
-    dynamics(&mut pen.points, options);
+    dynamics(&mut pen.points, options, hand);
     Ok(pen.points)
 }
 #[cfg(test)]

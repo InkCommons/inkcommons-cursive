@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InkCommons · Five hands</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:1120px;padding:4vw 3vw;background:#f7f4eb;color:#172831;font:16px/1.5 system-ui,sans-serif}
+header,footer,.controls,.title{display:flex;align-items:center;justify-content:space-between;gap:14px}
+header{border-bottom:2px solid;padding-bottom:18px}
+h1,h2{font:normal clamp(28px,4vw,47px) Georgia,serif;margin:0}
+small,footer,button span{font-size:13px;color:#59656a}
+header small{letter-spacing:.13em;text-transform:uppercase;color:#963e25;font-weight:650}
+nav{display:grid;grid-template-columns:repeat(5,1fr);margin:28px 0}
+button,select{cursor:pointer;background:transparent;color:inherit;font:inherit;border:1px solid #c8c0af;padding:8px 14px;border-radius:4px}
+nav button{text-align:left;font:22px Georgia,serif;border:0;border-bottom:1px solid #b8b2a7;border-radius:0;padding:16px}
+nav span{display:block;font:13px/1.7 system-ui,sans-serif}
+nav [aria-pressed=true]{color:white;background:#193139}
+nav [aria-pressed=true] span{color:#e4e6df}
+button:hover,select:hover{outline:1px solid #8e3b24}
+main{background:#fffdf7;border:1px solid #d5cfbf;padding:3%}
+canvas{display:block;width:100%;margin:1em auto}
+.title{flex-wrap:wrap}
+.controls{border-top:1px solid #ddd6c9;padding-top:20px;font-variant-numeric:tabular-nums}
+input{min-width:50px;flex:auto;accent-color:#963e25;cursor:pointer}
+#play{background:#963e25;color:white;border:0;min-width:6em}
+footer{padding-top:18px;flex-wrap:wrap}
+p{margin:8px 0 0;color:#46575f}
+@media(max-width:700px){nav{grid-template-columns:repeat(auto-fit,minmax(125px,1fr));margin:15px 0}nav button{padding:10px;font-size:19px}.controls{gap:7px;flex-wrap:wrap}.controls input{order:-1;flex-basis:100%}header small{font-size:10px}p{font-size:14px}}
+</style>
+<header><h1>InkCommons</h1><small>Five hands &nbsp; / &nbsp; French cursive</small></header>
+<nav aria-label="Writing style"></nav>
+<main>
+<div class="title"><h2></h2><select id="sample" aria-label="Text sample"></select></div>
+<p id="description"></p>
+<canvas width="2400" height="760" role="img"></canvas>
+<div class="controls">
+<button id="play">Replay</button>
+<input id="time" type="range" min="0" max="1000" value="1000" aria-label="Pen position">
+<output></output>
+<select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+</div>
+</main>
+<footer><span>Interpretations of coexisting styles. Timing and pressure are synthetic.</span>
+<label><input id="guide" type="checkbox"> Show writing lines</label></footer>
+<script>
+const {texts,hands}=/*DATA*/;
+const $=sel=>document.querySelector(sel);
+const paper=$('canvas'), ctx=paper.getContext('2d'), nav=$('nav'), sample=$('#sample');
+const slider=$('#time'), play=$('#play'), speed=$('#speed'), guide=$('#guide');
+let index=2, points, end, frame=null, elapsed=0, previous=0, scale, baseline;
+texts.forEach((text,i)=>sample.add(new Option(text,i)));
+hands.forEach((hand,i)=>{
+  const button=document.createElement('button'), period=document.createElement('span');
+  period.textContent=hand.era;
+  button.append(period,hand.name);
+  button.onclick=()=>load(i);
+  nav.append(button);
+});
+function draw(){
+  ctx.clearRect(0,0,paper.width,paper.height);
+  if(guide.checked){
+    ctx.fillStyle='#ded9cc';
+    for(let i=-3;i<=2;i++)ctx.fillRect(0,Math.round(baseline+i*.42*scale),paper.width,i===0?3:2);
+  }
+  ctx.strokeStyle='#172831';
+  ctx.lineCap='round';
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    if(a[3]>=elapsed)break;
+    if(!b[4])continue;
+    const t=Math.min(1,(elapsed-a[3])/(b[3]-a[3]));
+    ctx.lineWidth=(a[2]+b[2])/2;
+    ctx.beginPath();
+    ctx.moveTo(a[0],a[1]);
+    ctx.lineTo(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t);
+    ctx.stroke();
+  }
+  slider.value=Math.round(1000*elapsed/end);
+  $('output').textContent=(elapsed/1000).toFixed(1)+' / '+(end/1000).toFixed(1)+' s';
+}
+function stop(){
+  cancelAnimationFrame(frame);
+  frame=null;
+  play.textContent=elapsed>=end?'Replay':'Play';
+}
+function load(i){
+  index=i;
+  const hand=hands[i],src=hand.samples[sample.selectedIndex];
+  Array.from(nav.children).forEach((btn,j)=>btn.setAttribute('aria-pressed',j===i));
+  $('h2').textContent=hand.name;
+  $('#description').textContent=hand.description;
+  paper.setAttribute('aria-label',texts[sample.selectedIndex]+' in '+hand.name);
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const [x,y] of src){
+    left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom);
+  }
+  scale=Math.min(2240/(right-left+.07),645/(bottom-top+.07));
+  baseline=380-(top+bottom)*scale/2;
+  points=src.map(([x,y,p,t,d])=>[1200+(x-(left+right)/2)*scale,baseline+y*scale,scale*(.004+.048*p),t,d]);
+  elapsed=end=points[points.length-1][3];
+  stop();draw();
+}
+function tick(now){
+  elapsed=Math.min(end,elapsed+Math.max(0,now-previous)*Number(speed.value));
+  previous=now;
+  draw();
+  if(elapsed>=end)stop();else frame=requestAnimationFrame(tick);
+}
+play.onclick=()=>{
+  if(frame!==null){stop();return}
+  if(elapsed>=end)elapsed=0;
+  play.textContent='Pause';
+  previous=performance.now();
+  frame=requestAnimationFrame(tick);
+};
+slider.oninput=()=>{elapsed=slider.value*end/1000;stop();draw()};
+guide.onchange=draw;
+sample.onchange=()=>load(index);
+load(index);
+</script>
+</html>

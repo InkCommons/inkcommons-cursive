@@ -1,6 +1,8 @@
 //! French cursive model. Coordinates are in body heights, positive upwards.
 //! Each main path starts at the preceding exit, in the new letter's frame.
 //! The last anchor sets the next origin. No blank advance between letters.
+use crate::FrenchHand::{self, *};
+
 pub(crate) type Point = (f64, f64);
 
 pub(crate) struct Cubic(pub Point, pub Point, pub Point);
@@ -33,6 +35,7 @@ pub(crate) fn high(ch: char) -> bool {
 }
 
 pub(crate) fn glyph(
+    hand: FrenchHand,
     ch: char,
     joined: bool,
     from_high: bool,
@@ -48,7 +51,22 @@ pub(crate) fn glyph(
     let mut c = |x1, y1, x2, y2, x, y| path.push(Cubic((x1, y1), (x2, y2), (x, y)));
     // A round begins in the upper right. In connected writing approach it
     // along the outer arc, then reverse direction and close counterclockwise.
-    if round(ch) {
+    if round(ch) && hand == Ronde && letter == 'o' {
+        // Equal body width and height, closing at the top centre.
+        start = (0.73, 1.0);
+        if joined {
+            c(
+                0.19,
+                if from_high { 0.91 } else { 0.40 },
+                0.22,
+                1.,
+                0.73,
+                1.,
+            );
+        }
+        c(0.06, 1.0, 0.06, 0., 0.73, 0.);
+        c(1.40, 0., 1.40, 1., 0.73, 1.);
+    } else if round(ch) {
         if !joined {
             start = (0.98, 0.86);
         } else if from_high {
@@ -72,13 +90,54 @@ pub(crate) fn glyph(
     }
     // A rising loop crosses its downstroke above the body of the letter.
     if matches!(letter, 'l' | 'k' | 'b' | 'h' | 'f') {
-        if from_high {
-            c(0.53, 0.93, 1.18, 1.89, 1.14, 2.50);
-        } else {
-            c(0.54, 0.55, 1.18, 1.86, 1.14, 2.50);
+        match hand {
+            Everyday => {
+                c(
+                    0.43,
+                    if from_high { 0.90 } else { 0.45 },
+                    1.04,
+                    2.38,
+                    0.68,
+                    2.13,
+                );
+                c(0.45, 1.98, 0.52, 0.80, 0.55, 0.26);
+            }
+            Ronde | Anglaise
+                if matches!(letter, 'k' | 'h') || (hand == Anglaise && letter == 'l') =>
+            {
+                // A narrow return along the stem, with a small lower loop for k.
+                c(
+                    0.30,
+                    if from_high { 0.93 } else { 0.37 },
+                    0.55,
+                    1.14,
+                    0.55,
+                    2.43,
+                );
+                c(0.55, 1.81, 0.55, 0.64, 0.55, 0.26);
+            }
+            Manuscript => {
+                c(
+                    0.49,
+                    if from_high { 1.02 } else { 0.53 },
+                    0.36,
+                    3.04,
+                    1.04,
+                    3.23,
+                );
+                c(1.22, 3.31, 1.13, 2.89, 0.74, 2.94);
+                c(0.46, 2.74, 0.53, 0.69, 0.55, 0.26);
+            }
+            _ => {
+                if from_high {
+                    c(0.53, 0.93, 1.18, 1.89, 1.14, 2.50);
+                } else {
+                    c(0.54, 0.55, 1.18, 1.86, 1.14, 2.50);
+                }
+                c(1.09, 3.04, 0.55, 2.81, 0.54, 1.91);
+                c(0.53, 1.38, 0.55, 0.80, 0.55, 0.26);
+            }
         }
-        c(1.09, 3.04, 0.55, 2.81, 0.54, 1.91);
-        c(0.53, 1.38, 0.55, 0.80, 0.55, 0.26);
     }
     // Bottom turn. The next letter takes over while the pen is rising.
     let turn = |c: &mut dyn FnMut(f64, f64, f64, f64, f64, f64), x: f64| {
@@ -90,6 +149,39 @@ pub(crate) fn glyph(
         c(x - 0.27, -0.62, x + 0.12, -0.19, x + 0.39, 0.09);
     };
     match letter {
+        'I' if hand == Everyday => {
+            start = (0.02, 2.03);
+            c(0.32, 2.19, 0.84, 2.27, 1.14, 2.19);
+            c(0.52, 2.17, 0.78, 1.39, 0.64, 0.23);
+            c(0.61, -0.05, 0.08, -0.08, 0.11, 0.04);
+            c(0.16, 0.21, 0.89, -0.03, 1.15, 0.10);
+        }
+        'I' if hand == Anglaise => {
+            start = (0.04, 1.89);
+            c(-0.15, 1.28, -0.93, 2.15, 0.02, 2.51);
+            c(0.46, 2.68, 1.24, 2.48, 1.34, 2.87);
+            c(1.14, 2.94, 1.09, 1.42, 1.01, 0.86);
+            c(0.84, -0.43, -0.65, -0.09, -0.34, 0.45);
+            c(-0.16, 0.74, 0.17, 0.37, -0.18, 0.29);
+            c(0.09, 0.03, 0.88, -0.19, 1.43, 0.12);
+        }
+        'I' if hand == Ronde => {
+            start = (0.15, 1.88);
+            c(0.28, 1.93, 0.39, 2.11, 0.52, 2.38);
+            c(0.61, 1.99, 1.11, 2.04, 1.34, 2.38);
+            c(0.67, 1.82, 1.24, 1.20, 1.02, 0.49);
+            c(0.75, -0.37, -0.06, 0.03, 0.14, 0.54);
+            c(0.32, 0.94, 0.77, 0.56, 0.42, 0.36);
+            c(0.58, 0.06, 1.11, -0.05, 1.52, 0.19);
+        }
+        'I' if hand == Manuscript => {
+            start = (-0.47, 1.81);
+            c(-0.86, 3.48, 2.71, 4.07, 1.52, 2.90);
+            c(0.94, 2.34, -0.28, 2.58, 0.36, 2.98);
+            c(1.13, 3.47, 1.25, 2.19, 1.06, 0.74);
+            c(0.76, -1.47, -1.08, -1.34, -0.51, -0.38);
+            c(-0.18, 0.15, 0.86, -0.21, 1.36, 0.16);
+        }
         'I' => {
             start = (0.05, 2.08);
             c(0.42, 2.29, 0.46, 2.89, 0.15, 2.72);
@@ -112,11 +204,59 @@ pub(crate) fn glyph(
             c(1.59, 1.91, 1.53, 0.60, 1.56, 0.27);
             turn(&mut c, 1.56);
         }
+        'C' if hand == Everyday => {
+            start = (1.34, 1.85);
+            c(1.12, 2.66, 0.02, 1.92, 0.14, 0.67);
+            c(0.20, -0.03, 0.67, -0.23, 1.36, 0.21);
+        }
+        'C' if hand == Anglaise => {
+            start = (0.21, 1.68);
+            c(-0.88, 1.42, -0.34, 2.77, 1.02, 2.80);
+            c(2.21, 2.82, 1.64, 1.66, 1.23, 1.76);
+            c(0.79, 1.88, 1.95, 2.66, 1.41, 2.63);
+            c(0.18, 2.52, -0.25, 0.05, 0.80, 0.0);
+            c(1.26, -0.05, 1.66, 0.23, 1.94, 0.54);
+        }
+        'C' if hand == Ronde => {
+            start = (1.97, 0.92);
+            c(1.56, 0.44, 0.39, 0.88, 0.42, 1.61);
+            c(0.45, 2.61, 2.55, 2.54, 2.02, 1.63);
+            c(1.90, 1.43, 1.61, 1.39, 1.54, 1.57);
+            c(1.26, 2.77, -0.12, 1.66, 0.34, 0.60);
+            c(0.60, -0.03, 1.47, -0.14, 2.03, 0.28);
+        }
+        'C' if hand == Manuscript => {
+            start = (1.48, 2.54);
+            c(1.51, 2.96, 2.38, 3.53, 2.03, 2.68);
+            c(1.82, 2.18, 0.06, 2.08, 0.43, 2.87);
+            c(0.60, 3.24, 1.78, 3.24, 1.41, 3.09);
+            c(-0.24, 2.42, -0.24, -0.05, 0.95, -0.06);
+            c(1.48, -0.05, 1.66, 0.07, 1.96, 0.39);
+        }
         'C' => {
             start = (1.33, 1.86);
             c(1.80, 1.98, 1.88, 2.87, 1.22, 2.73);
             c(0.25, 2.54, -0.04, 0.89, 0.36, 0.28);
             c(0.62, -0.13, 1.16, -0.11, 1.54, 0.22);
+        }
+        'L' if hand == Manuscript => {
+            start = (-0.22, 1.26);
+            c(-0.89, 2.81, 2.15, 4.24, 1.72, 2.86);
+            c(1.45, 2.06, 0.82, 2.83, 1.38, 3.10);
+            c(0.22, 2.78, 1.10, 0.24, 0.01, -0.13);
+            c(-0.77, -0.35, -0.15, 0.64, 0.64, 0.12);
+            c(1.24, -0.24, 1.71, -0.10, 2.02, 0.26);
+        }
+        'L' if hand == Everyday => {
+            start = (0.80, 2.18);
+            c(0.53, 1.38, 0.42, 0.18, 0.11, 0.10);
+            c(0.03, 0.49, 0.96, -0.29, 1.51, 0.13);
+        }
+        'L' if hand == Ronde => {
+            start = (1.34, 1.84);
+            c(1.54, 2.59, 0.53, 2.49, 0.49, 1.62);
+            c(0.46, 0.92, 0.64, 0.28, 0.09, 0.01);
+            c(0.72, 0.53, 1.14, -0.24, 1.56, 0.28);
         }
         'L' => {
             start = (0.13, 1.29);
@@ -124,6 +264,28 @@ pub(crate) fn glyph(
             c(0.57, 2.28, 1.04, 0.42, 0.38, 0.09);
             c(-0.25, -0.22, 0.04, 0.58, 0.70, 0.23);
             c(1.14, 0.01, 1.34, -0.14, 1.67, 0.09);
+        }
+        'm' | 'n' if hand == Ronde => {
+            let count = if letter == 'm' { 3 } else { 2 };
+            for i in 0..count {
+                let x = 0.28 + 0.78 * i as f64;
+                if i == 0 {
+                    c(
+                        0.17,
+                        if from_high { 0.86 } else { 0.28 },
+                        0.21,
+                        0.91,
+                        x,
+                        1.00,
+                    );
+                }
+                c(x, 0.68, x - 0.04, 0.05, x + 0.06, 0.04);
+                if i + 1 < count {
+                    c(x + 0.31, 0.00, x + 0.72, 0.78, x + 0.78, 1.00);
+                } else {
+                    c(x + 0.32, -0.07, x + 0.66, 0.12, x + 0.79, 0.34);
+                }
+            }
         }
         'm' | 'n' | 'h' => {
             let mut x = if letter == 'h' { 0.55 } else { 0.49 };
@@ -139,8 +301,27 @@ pub(crate) fn glyph(
             let arches = if letter == 'm' { 2 } else { 1 };
             for i in 0..arches {
                 let peak = 0.97 + if i == 0 { rhythm } else { -rhythm };
-                let w = 0.66 + if i == 0 { -rhythm } else { rhythm };
-                c(x, 0.53, x + 0.14, peak, x + 0.43, peak);
+                let span = match hand {
+                    Everyday => 0.78,
+                    Manuscript => 0.52,
+                    Anglaise => 0.74,
+                    _ => 0.66,
+                };
+                let w = span + if i == 0 { -rhythm } else { rhythm };
+                let shoulder = match hand {
+                    Everyday => 0.30,
+                    Manuscript => 0.69,
+                    Anglaise => 0.22,
+                    _ => 0.53,
+                };
+                c(
+                    x,
+                    shoulder,
+                    x + 0.14,
+                    peak,
+                    x + if hand == Connected { 0.43 } else { w * 0.65 },
+                    peak,
+                );
                 c(
                     x + w + 0.05,
                     peak,
@@ -169,6 +350,13 @@ pub(crate) fn glyph(
             c(1.21, -1.02, 0.92, -0.26, 0.55, 0.);
             c(0.71, -0.04, 0.89, -0.04, 1.09, 0.09);
         }
+        'o' if hand == Ronde => {
+            c(1.02, 1., 1.21, o_height - 0.14, 1.41, o_height);
+        }
+        'o' if hand == Anglaise => {
+            c(0.87, 1.20, 0.54, 0.97, 0.87, 0.82);
+            c(1.01, 0.76, 1.23, o_height - 0.06, 1.34, o_height);
+        }
         'o' => {
             c(1.04, 0.79, 1.15, o_height - 0.03, 1.26, o_height);
         }
@@ -178,6 +366,11 @@ pub(crate) fn glyph(
             }
             c(1.01, 0.67, 1.00, 0.56, 1.01, 0.26);
             turn(&mut c, 1.01);
+        }
+        'g' if hand == Manuscript => {
+            c(1.07, 0.37, 1.03, -1.23, 0.62, -1.63);
+            c(-0.06, -2.36, -1.67, -1.99, -0.75, -1.37);
+            c(-0.21, -1.02, 0.82, -0.25, 1.38, 0.12);
         }
         'g' | 'q' => {
             if letter == 'g' {
@@ -248,6 +441,33 @@ pub(crate) fn glyph(
             c(0.81, 0.72, 0.78, 0.43, 0.80, 0.26);
             turn(&mut c, 0.80);
         }
+        's' if hand == Everyday => {
+            c(
+                0.23,
+                if from_high { 0.87 } else { 0.40 },
+                0.56,
+                0.91,
+                0.82,
+                0.98,
+            );
+            c(0.81, 0.85, 0.72, 0.75, 0.87, 0.54);
+            c(1.26, -0.06, 0.58, -0.12, 0.205, 0.26);
+            c(0.48, 0.09, 0.90, -0.14, 1.29, 0.18);
+        }
+        's' if hand == Ronde => {
+            c(
+                0.21,
+                if from_high { 0.91 } else { 0.30 },
+                0.50,
+                0.85,
+                0.54,
+                1.08,
+            );
+            c(0.44, 0.88, 1.07, 0.55, 0.89, 0.23);
+            c(0.71, -0.14, 0.16, 0.02, 0.18, 0.28);
+            c(0.19, 0.49, 0.49, 0.55, 0.46, 0.29);
+            c(0.41, 0.09, 0.90, -0.06, 1.13, 0.19);
+        }
         's' => {
             c(
                 0.24,
@@ -266,7 +486,14 @@ pub(crate) fn glyph(
                 0.115,
                 if from_high { 0.35 } else { 0.205 },
             );
-            if !terminal {
+            if terminal && hand == Manuscript {
+                c(0.47, 0.15, 2.41, 0.14, 1.58, -0.65);
+                c(0.98, -1.22, -1.76, -1.17, -1.28, -0.57);
+                c(-0.93, -0.14, 1.04, -0.89, 2.05, -0.23);
+            } else if terminal && hand == Anglaise {
+                c(0.27, 0.16, 1.32, -0.27, 1.93, 0.20);
+                c(2.36, 0.53, 1.78, 0.63, 1.72, 0.38);
+            } else if !terminal {
                 c(0.27, 0.13, 0.73, -0.15, 1.12, 0.09);
             }
         }

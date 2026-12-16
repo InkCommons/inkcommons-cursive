@@ -67,3 +67,23 @@ class RenderingTest(unittest.TestCase):
         self.assertGreater(final.getbbox()[2], ink.getbbox()[2])
         still = next(masks(points, [end], size=(420,160)))
         self.assertEqual(final.tobytes(), still.tobytes())
+
+
+class HandsTest(unittest.TestCase):
+    def test_preset_overrides_and_default_compatibility(self):
+        from inkcommons_cursive import layout_text, hand_pen, HANDS
+        def signature(points):
+            return [(p.x, p.y, p.pressure, p.time_ms, p.letter, p.pen_down) for p in points]
+        self.assertEqual(signature(layout_text('InkCommons')),
+                         signature(layout_text('InkCommons', hand='connected')))
+        for hand in HANDS:
+            pen = hand_pen(hand)
+            original = layout_text('InkCommons', seed=7, hand=hand)
+            self.assertEqual(signature(original),
+                             signature(layout_text('InkCommons', 7, pen, hand=hand)))
+            pen.speed *= 2
+            faster = layout_text('InkCommons', 7, pen, hand=hand)
+            self.assertAlmostEqual(faster[-1].time_ms * 2, original[-1].time_ms)
+            self.assertNotEqual(hand_pen(hand).speed, pen.speed)
+        with self.assertRaises(ValueError):
+            layout_text('InkCommons', hand='missing')

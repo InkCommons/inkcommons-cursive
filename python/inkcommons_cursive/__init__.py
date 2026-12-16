@@ -69,11 +69,31 @@ class _FrenchOptionsV1(ctypes.Structure):
                 ('flags', ctypes.c_uint32)]
 
 
+# IDs match the public Rust FrenchHand enum.
+_HAND_IDS = dict(connected=0, everyday=1, anglaise=2, ronde=3, manuscript=4)
+HANDS = tuple(_HAND_IDS)
+
+
+def hand_pen(hand: str) -> CursiveOptions:
+    """Get a fresh copy of the recommended pen settings for this hand."""
+    if hand not in HANDS:
+        raise ValueError(f'Unsupported hand {hand!r}')
+    options = CursiveOptions()
+    fn = _library().inkcommons_hand_pen
+    fn.argtypes = [ctypes.c_uint32, ctypes.POINTER(CursiveOptions)]
+    fn.restype = ctypes.c_int32
+    if fn(_HAND_IDS[hand], ctypes.byref(options)) != 0:
+        raise ValueError('Unsupported hand ID')
+    return options
+
+
 def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
-                *, style: FrenchStyle = FrenchStyle()) -> list[PenPoint]:
+                *, style: FrenchStyle = FrenchStyle(), hand: str = 'connected') -> list[PenPoint]:
     """Experimental French-inspired trajectories; unsupported letters raise ValueError."""
     raw = text.encode('utf-8')
-    options = options if options is not None else CursiveOptions()
+    if hand not in HANDS:
+        raise ValueError(f'Unsupported hand {hand!r}')
+    options = options if options is not None else hand_pen(hand)
     if not isinstance(options, CursiveOptions):
         raise TypeError('options must be CursiveOptions')
     if not 0 <= seed <= 2**64 - 1:
@@ -82,12 +102,12 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
         raise TypeError('style must be FrenchStyle')
     flags = int(style.lift_before_rounds) | (int(not style.defer_marks) << 1)
     settings = _FrenchOptionsV1(options, style.o_exit, flags)
-    fn = _library().inkcommons_layout_french_v1
+    fn = _library().inkcommons_layout_french_v2
     fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
-                   ctypes.POINTER(_FrenchOptionsV1), ctypes.c_size_t,
+                   ctypes.c_uint32, ctypes.POINTER(_FrenchOptionsV1), ctypes.c_size_t,
                    ctypes.POINTER(PenPoint), ctypes.c_size_t]
     fn.restype = ctypes.c_ssize_t
-    args = (raw, len(raw), seed, ctypes.byref(settings), ctypes.sizeof(settings))
+    args = (raw, len(raw), seed, _HAND_IDS[hand], ctypes.byref(settings), ctypes.sizeof(settings))
     count = fn(*args, None, 0)
     if count < 0:
         raise ValueError('Invalid options or empty, oversized or unsupported text')
