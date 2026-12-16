@@ -1,24 +1,57 @@
-//! A first unvocalized Arabic pen hand. Every connection enters on the
-//! right and leaves on the left at y=10. Separate marks return to the
-//! source letter after the connected body. No reflection of the strokes.
-use super::{blank, strokes::draw, Unit};
+//! Arabic pen hand. Every connection enters on the right and leaves on
+//! the left at y=10. Anchors are in writing order, without reflection.
+use super::{strokes::draw, Unit};
 use crate::{handwriting::Pen, Gesture, LayoutError};
 
-pub(super) fn letter(c: char) -> bool {
-    matches!(c,'ء'..='غ'|'ف'..='ي'|'پ'|'چ'|'ژ'|'ک'|'گ'|'ی'|'ے'|'ہ')
+const ZWNJ: char = '\u{200c}';
+const ZWJ: char = '\u{200d}';
+
+pub(super) fn control(c: char) -> bool {
+    matches!(c, ZWNJ | ZWJ)
 }
 
-fn joins_left(c: char) -> bool {
-    !matches!(
+pub(super) fn letter(c: char) -> bool {
+    matches!(
         c,
-        'ء' | 'آ' | 'أ' | 'ؤ' | 'إ' | 'ا' | 'د' | 'ذ' | 'ر' | 'ز' | 'و' | 'ة' | 'ى' | 'ژ' | 'ے'
+        'ء'..='ي' | 'ٹ' | 'پ' | 'چ' | 'ڈ' | 'ڑ' | 'ژ' | 'ک' | 'گ' | 'ں' | 'ھ' | 'ہ' | 'ی' | 'ے'
     )
+}
+
+pub(super) fn in_word(c: char) -> bool {
+    letter(c) || control(c)
+}
+
+// Joining_Type for this repertoire, from Unicode 17 ArabicShaping.txt.
+// In particular, both alef maksura and noon ghunna are dual joining.
+#[derive(Clone, Copy)]
+enum Joining {
+    Non,
+    Right,
+    Dual,
+    Causing,
+}
+
+fn joining(c: char) -> Joining {
+    match c {
+        'ء' | ZWNJ => Joining::Non,
+        'آ' | 'أ' | 'ؤ' | 'إ' | 'ا' | 'ة' | 'د' | 'ذ' | 'ر' | 'ز' | 'و' | 'ڈ' | 'ڑ' | 'ژ' | 'ے' => {
+            Joining::Right
+        }
+        'ـ' | ZWJ => Joining::Causing,
+        _ => Joining::Dual,
+    }
+}
+
+fn connects(right: char, left: char) -> bool {
+    matches!(joining(right), Joining::Dual | Joining::Causing)
+        && !matches!(joining(left), Joining::Non)
 }
 
 type Shape = (i32, &'static str, &'static str);
 fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
     // Body and supplementary pen strokes use the same local origin.
     let g = match c {
+        'ـ' => (9, "9 10 0 10", ""),
         'ا' | 'أ' | 'إ' | 'آ' => (
             4,
             if incoming {
@@ -34,12 +67,29 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             },
         ),
         'ء' => (8, "6 4 c 2 1 -1 8 6 7 0 10", ""),
-        'ب' | 'ت' | 'ث' | 'ن' | 'ي' | 'ئ' | 'ى' | 'ی' | 'پ' => {
+        'ب' | 'ت' | 'ث' | 'ن' | 'ي' | 'ئ' | 'ى' | 'ی' | 'پ' | 'ٹ' | 'ں' | 'ؽ' | 'ؾ' | 'ؿ' =>
+        {
             let (w, b, x) = if out {
-                (6, "6 10 q 3 10 3 5 q 3 10 0 10", 3)
-            } else if c == 'ن' {
-                (13, "13 10 q 12 10 12 5 c 15 18 -3 19 2 6", 6)
-            } else if matches!(c, 'ي' | 'ئ' | 'ى' | 'ی') {
+                (
+                    6,
+                    if incoming {
+                        "6 10 q 3 10 3 5 q 3 10 0 10"
+                    } else {
+                        "4 5 q 4 10 0 10"
+                    },
+                    3,
+                )
+            } else if matches!(c, 'ن' | 'ں') {
+                (
+                    13,
+                    if incoming {
+                        "13 10 q 12 10 12 5 c 15 18 -3 19 2 6"
+                    } else {
+                        "12 5 c 15 18 -3 19 2 6"
+                    },
+                    6,
+                )
+            } else if matches!(c, 'ي' | 'ئ' | 'ى' | 'ی' | 'ؽ' | 'ؾ' | 'ؿ') {
                 (
                     16,
                     if incoming {
@@ -50,9 +100,25 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
                     9,
                 )
             } else {
-                (17, "17 10 q 16 10 16 5 c 19 12 -3 13 2 5", 8)
+                (
+                    17,
+                    if incoming {
+                        "17 10 q 16 10 16 5 c 19 12 -3 13 2 5"
+                    } else {
+                        "16 5 c 19 12 -3 13 2 5"
+                    },
+                    8,
+                )
             };
             let marks = match (c, x) {
+                ('ٹ', 3) => "2 -3 2 2 q 5 -2 5 1 q 5 2 1 2",
+                ('ٹ', _) => "7 1 7 6 q 11 2 11 5 q 11 6 6 6",
+                ('ؽ', 3) => "1 2 3 -1 5 2",
+                ('ؽ', _) => "7 1 9 -2 11 1",
+                ('ؾ', 3) => "1 1 1 2;5 1 5 2",
+                ('ؾ', _) => "7 0 7 1;11 0 11 1",
+                ('ؿ', 3) => "1 1 1 2;5 1 5 2;3 -2 3 -1",
+                ('ؿ', _) => "7 0 7 1;11 0 11 1;9 -3 9 -2",
                 ('ب', 3) => "3 14 3 15",
                 ('ب', _) => "8 14 8 15",
                 ('ت', 3) => "2 1 2 2;5 1 5 2",
@@ -86,16 +152,20 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
                 _ => "",
             },
         ),
-        'د' | 'ذ' => (
+        'د' | 'ذ' | 'ڈ' => (
             9,
             if incoming {
                 "9 10 q 7 10 5 2 q 13 11 0 10"
             } else {
                 "4 2 q 14 11 0 10"
             },
-            if c == 'ذ' { "4 -2 4 -1" } else { "" },
+            match c {
+                'ذ' => "4 -2 4 -1",
+                'ڈ' => "3 -6 3 -1 q 7 -5 7 -2 q 7 -1 2 -1",
+                _ => "",
+            },
         ),
-        'ر' | 'ز' | 'ژ' => (
+        'ر' | 'ز' | 'ژ' | 'ڑ' => (
             9,
             if incoming {
                 "9 10 q 7 10 7 6 q 10 14 0 16"
@@ -103,6 +173,7 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
                 "7 6 q 10 14 0 16"
             },
             match c {
+                'ڑ' => "5 -3 5 2 q 9 -2 9 1 q 9 2 4 2",
                 'ز' => "6 1 6 2",
                 'ژ' => "4 1 4 2;8 1 8 2;6 -2 6 -1",
                 _ => "",
@@ -112,7 +183,11 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             if out {
                 (
                     15,
-                    "15 10 q 14 10 13 6 c 14 10 9 12 9 6 c 10 10 5 12 5 6 q 5 11 0 10",
+                    if incoming {
+                        "15 10 q 14 10 13 6 c 14 10 9 12 9 6 c 10 10 5 12 5 6 q 5 11 0 10"
+                    } else {
+                        "13 6 c 14 10 9 12 9 6 c 10 10 5 12 5 6 q 5 11 0 10"
+                    },
                     if c == 'ش' {
                         "7 2 7 3;11 2 11 3;9 -1 9 0"
                     } else {
@@ -122,7 +197,11 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             } else {
                 (
                     22,
-                    "22 10 q 21 10 20 6 c 21 10 16 12 16 6 c 17 10 12 12 12 6 c 15 17 -3 20 2 7",
+                    if incoming {
+                        "22 10 q 21 10 20 6 c 21 10 16 12 16 6 c 17 10 12 12 12 6 c 15 17 -3 20 2 7"
+                    } else {
+                        "20 6 c 21 10 16 12 16 6 c 17 10 12 12 12 6 c 15 17 -3 20 2 7"
+                    },
                     if c == 'ش' {
                         "14 2 14 3;18 2 18 3;16 -1 16 0"
                     } else {
@@ -135,21 +214,38 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             if out {
                 (
                     16,
-                    "16 10 5 10 c 16 -4 23 12 5 10 q 3 6 3 7 q 3 10 0 10",
+                    if incoming {
+                        "16 10 5 10 c 16 -4 23 12 5 10 q 3 6 3 7 q 3 10 0 10"
+                    } else {
+                        "5 10 c 16 -4 23 12 5 10 q 3 6 3 7 q 3 10 0 10"
+                    },
                     if c == 'ض' { "11 0 11 1" } else { "" },
                 )
             } else {
                 (
                     23,
-                    "23 10 12 10 c 23 -4 30 12 12 10 q 10 6 10 7 c 13 18 -3 18 2 7",
+                    if incoming {
+                        "23 10 12 10 c 23 -4 30 12 12 10 q 10 6 10 7 c 13 18 -3 18 2 7"
+                    } else {
+                        "12 10 c 23 -4 30 12 12 10 q 10 6 10 7 c 13 18 -3 18 2 7"
+                    },
                     if c == 'ض' { "18 0 18 1" } else { "" },
                 )
             }
         }
         'ط' | 'ظ' => (
             14,
-            "14 10 2 10 c 15 -6 21 11 0 10;3 -6 4 8",
-            if c == 'ظ' { "9 0 9 1" } else { "" },
+            if incoming {
+                "14 10 2 10 c 15 -6 21 11 0 10"
+            } else {
+                "2 10 c 15 -6 21 11 0 10"
+            },
+            // Delay the upright so the next letter starts at the baseline.
+            if c == 'ظ' {
+                "3 -6 4 9;9 0 9 1"
+            } else {
+                "3 -6 4 9"
+            },
         ),
         'ع' | 'غ' => (
             11,
@@ -165,7 +261,11 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             if out {
                 (
                     9,
-                    "9 10 c 6 10 1 8 4 5 c 9 0 9 11 0 10",
+                    if incoming {
+                        "9 10 c 6 10 1 8 4 5 c 9 0 9 11 0 10"
+                    } else {
+                        "6 10 c 4 10 1 8 4 5 c 9 0 9 11 0 10"
+                    },
                     if c == 'ق' {
                         "3 0 3 1;7 0 7 1"
                     } else {
@@ -175,13 +275,21 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             } else if c == 'ق' {
                 (
                     15,
-                    "15 10 c 11 10 7 9 10 6 c 16 0 16 15 6 15 q -1 15 2 8",
+                    if incoming {
+                        "15 10 c 11 10 7 9 10 6 c 16 0 16 15 6 15 q -1 15 2 8"
+                    } else {
+                        "13 10 c 10 10 7 9 10 6 c 16 0 16 15 6 15 q -1 15 2 8"
+                    },
                     "9 1 9 2;13 1 13 2",
                 )
             } else {
                 (
                     17,
-                    "17 10 c 11 9 10 8 12 5 c 18 -1 19 10 12 10 q -3 13 2 5",
+                    if incoming {
+                        "17 10 c 11 9 10 8 12 5 c 18 -1 19 10 12 10 q -3 13 2 5"
+                    } else {
+                        "14 10 c 11 9 10 8 12 5 c 18 -1 19 10 12 10 q -3 13 2 5"
+                    },
                     "14 0 14 1",
                 )
             }
@@ -195,7 +303,7 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             },
             "9 1 q 5 2 8 4 5 6",
         ),
-        'ك' | 'ک' | 'گ' => (
+        'ك' | 'ک' | 'گ' | 'ػ' | 'ؼ' => (
             12,
             match (incoming, out) {
                 (true, true) => "12 10 4 2 11 -3 4 2 q 16 11 0 10",
@@ -203,7 +311,12 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
                 (true, false) => "12 10 4 2 11 -3 4 2 c 17 11 -2 13 2 6",
                 (false, false) => "11 -3 4 2 c 17 11 -2 13 2 6",
             },
-            if c == 'گ' { "10 -6 3 -1" } else { "" },
+            match c {
+                'گ' => "10 -6 3 -1",
+                'ػ' => "4 -4 4 -3;8 -7 8 -6",
+                'ؼ' => "4 14 4 15;8 14 8 15;6 17 6 18",
+                _ => "",
+            },
         ),
         'ل' => {
             if out {
@@ -230,21 +343,61 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
         }
         'م' => {
             if out {
-                (10, "10 10 c 5 10 2 10 4 6 c 7 3 11 11 4 9 0 10", "")
+                (
+                    10,
+                    if incoming {
+                        "10 10 c 5 10 2 10 4 6 c 7 3 11 11 4 9 0 10"
+                    } else {
+                        "5 9 c 3 9 2 8 4 6 c 7 3 11 11 4 9 0 10"
+                    },
+                    "",
+                )
             } else {
-                (10, "10 10 c 7 11 3 10 5 6 c 9 3 12 11 6 9 q -1 8 2 19", "")
+                (
+                    10,
+                    if incoming {
+                        "10 10 c 7 11 3 10 5 6 c 9 3 12 11 6 9 q -1 8 2 19"
+                    } else {
+                        "6 9 c 4 9 3 8 5 6 c 9 3 12 11 6 9 q -1 8 2 19"
+                    },
+                    "",
+                )
             }
         }
         'و' | 'ؤ' => (
             10,
-            "10 10 c 6 10 1 9 4 6 c 9 0 13 15 0 16",
+            if incoming {
+                "10 10 c 6 10 1 9 4 6 c 9 0 13 15 0 16"
+            } else {
+                "8 9 c 5 10 1 9 4 6 c 9 0 13 15 0 16"
+            },
             if c == 'ؤ' {
                 "8 -1 q -1 -1 6 2 3 3"
             } else {
                 ""
             },
         ),
-        'ه' | 'ة' | 'ہ' => (
+        'ھ' => (
+            12,
+            match (incoming, out) {
+                (false, true) => "6 2 c 16 7 10 12 6 9 c 1 5 8 2 8 7 q 8 10 0 10",
+                (true, true) => "12 10 c 3 11 3 3 7 4 c 12 6 6 16 3 13 q 1 11 6 9 0 10",
+                (false, false) => "5 2 c 16 7 10 13 6 9 c 3 5 8 3 8 7 c 7 12 -2 11 5 2",
+                (true, false) => "12 10 c 3 11 3 3 7 4 c 12 6 6 16 3 13 q 1 11 6 9",
+            },
+            "",
+        ),
+        'ہ' => (
+            10,
+            match (incoming, out) {
+                (false, true) => "8 4 c 0 5 4 11 9 8 q 6 10 0 10",
+                (true, true) => "10 10 q 5 10 4 7 c 3 3 10 3 7 7 q 4 10 0 10",
+                (false, false) => "8 6 c 4 1 -2 11 5 10 q 10 10 8 6",
+                (true, false) => "10 10 q 6 10 7 6 c 1 8 0 14 8 14",
+            },
+            "",
+        ),
+        'ه' | 'ة' => (
             10,
             match (incoming, out) {
                 (false, true) => "5 2 c 15 10 5 12 3 8 c 0 5 7 3 6 8 q 6 10 0 10",
@@ -254,7 +407,15 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             },
             if c == 'ة' { "2 0 2 1;6 0 6 1" } else { "" },
         ),
-        'ے' => (20, "20 10 q 18 7 15 9 q -13 14 11 16", ""),
+        'ے' => (
+            20,
+            if incoming {
+                "20 10 q 18 7 15 9 q -13 14 11 16"
+            } else {
+                "19 7 q 18 6 15 9 q -13 14 11 16"
+            },
+            "",
+        ),
         _ => return None,
     };
     Some(g)
@@ -262,7 +423,6 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
 
 pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
     let mut pen = Pen::default();
-    let mut ink = blank();
     let mut x = 0.;
     let mut joined = false;
     let mut pending = Vec::new();
@@ -270,13 +430,22 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
     let scale = 0.061;
     while i < units.len() {
         let u = units[i];
+        // ZWJ requests a contextual form even at an edge. A physical
+        // connection also needs a previous exit with the pen still down.
+        if control(u.c) {
+            joined &= u.c == ZWJ;
+            i += 1;
+            continue;
+        }
+        let incoming = i > 0 && connects(units[i - 1].c, u.c);
         let next = units.get(i + 1).map(|u| u.c);
-        let mut out = joins_left(u.c) && next.is_some_and(|c| c != 'ء');
-        if i > 0 && !joined {
+        let mut out = next.is_some_and(|c| connects(u.c, c));
+        joined &= incoming;
+        if !pen.points.is_empty() && !joined {
             x -= 2.2 * scale;
         }
-        if u.c == 'ل' && next == Some('ا') {
-            let start = if joined {
+        if u.c == 'ل' && matches!(next, Some('ا' | 'أ' | 'إ' | 'آ')) {
+            let start = if incoming {
                 "12 10 q 9 11 9 -6 q 10 6 1 10"
             } else {
                 "10 -6 q 10 6 1 10"
@@ -292,10 +461,15 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
                 false,
             );
             i += 1;
+            let alef = units[i];
+            let (_, _, marks) = shape(alef.c, false, false).unwrap();
+            if !marks.is_empty() {
+                pending.push((x, alef.at, marks));
+            }
             out = false;
         } else {
             let (w, body, marks) =
-                shape(u.c, joined, out).ok_or(LayoutError::UnsupportedCharacter(u.c))?;
+                shape(u.c, incoming, out).ok_or(LayoutError::UnsupportedCharacter(u.c))?;
             x -= f64::from(w) * scale;
             draw(
                 &mut pen,
@@ -323,6 +497,5 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
     for p in &mut pen.points {
         p.x -= x;
     }
-    ink.points = pen.points;
-    Ok((ink, -x + 0.07))
+    Ok((Gesture { points: pen.points }, -x + 0.07))
 }
