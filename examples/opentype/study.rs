@@ -28,7 +28,8 @@ pub fn glyph_count() -> usize {
     GLYPHS.with_borrow(Vec::len)
 }
 
-#[no_mangle]
+// A native build would collide with the C library symbol of the same name.
+#[cfg_attr(target_arch = "wasm32", no_mangle)]
 pub fn write(
     len: usize,
     ligatures: bool,
