@@ -37,3 +37,7 @@ name = "gesture_study"
 path = "examples/opentype/study.rs"
 crate-type = ["cdylib"]
 required-features = ["opentype"]
+
+[[example]]
+name = "make_font"
+required-features = ["font"]

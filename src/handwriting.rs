@@ -476,6 +476,27 @@ pub(crate) fn plan_latin(
     writer: &Writer,
     schedule: MarkSchedule,
 ) -> Result<Gesture, LayoutError> {
+    plan_with_advance(text, seed, options, style, forms, writer, schedule).map(|(ink, _)| ink)
+}
+
+pub(crate) fn high_join(school: Option<&SchoolFeatures>, ch: char) -> bool {
+    match school {
+        Some(s) if s.mid_height_joins => false,
+        Some(s) if ch == 'r' => s.r_form == RForm::Script,
+        Some(s) if ch == 'b' => s.upper_loops || s.eyelets,
+        _ => letters::high(ch),
+    }
+}
+
+pub(crate) fn plan_with_advance(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    forms: &LetterForms,
+    writer: &Writer,
+    schedule: MarkSchedule,
+) -> Result<(Gesture, f64), LayoutError> {
     let school = forms.school.as_ref();
     if school
         .and_then(|s| s.proportions)
@@ -504,12 +525,7 @@ pub(crate) fn plan_latin(
     let mut marks = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
-    let high_exit = |ch| match school {
-        Some(s) if s.mid_height_joins => false,
-        Some(s) if ch == 'r' => s.r_form == RForm::Script,
-        Some(s) if ch == 'b' => s.upper_loops || s.eyelets,
-        _ => letters::high(ch),
-    };
+    let high_exit = |ch| high_join(school, ch);
     let inherited = match (style.defer_marks, school) {
         (false, _) => MarkTiming::Letter,
         (true, Some(s)) if s.marks_after_word => MarkTiming::Word,
@@ -685,10 +701,13 @@ pub(crate) fn plan_latin(
         }
         prev = (!boundary).then_some(ch);
     }
-    Ok(Gesture {
-        points: pen.points,
-        marks,
-    })
+    Ok((
+        Gesture {
+            points: pen.points,
+            marks,
+        },
+        cursor,
+    ))
 }
 #[cfg(test)]
 mod tests {

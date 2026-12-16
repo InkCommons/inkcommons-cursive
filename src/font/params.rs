@@ -199,13 +199,21 @@ impl FontParams {
         &mut self,
         mut visit: impl FnMut(&str, &mut dyn Field) -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
-        macro_rules! fields { ($obj:ident: $($name:ident),+) => {$(visit(stringify!($name), &mut $obj.$name)?;)+}; }
-        fields!(self: hand, school_forms, weight, nib_angle, contrast, letter_width, join_height, seed, x_height, ascender, descender, letter_spacing, ligatures, ornate, alternates, kerning, gestures, family, style);
+        macro_rules! fields {
+            ($obj:ident: $($name:ident),+) => {
+                $(visit(stringify!($name), &mut $obj.$name)?;)+
+            };
+        }
+        fields!(self: hand, school_forms, weight, nib_angle, contrast, letter_width, join_height, seed);
+        fields!(self: x_height, ascender, descender, letter_spacing);
+        fields!(self: ligatures, ornate, alternates, kerning, gestures, family, style);
         let pen = &mut self.pen;
         fields!(pen: width, slant, variation, speed, word_spacing, pressure_min, pressure_max);
         let school = &mut self.school;
         school.slant = pen.slant;
-        fields!(school: lead_in, mid_height_joins, eyelets, upper_loops, broken_upper_loops, lower_loops, lower_hook, e_form, r_form, s_form, z_form, lift_before_rounds, marks_after_word, join_capitals, print_capitals);
+        fields!(school: lead_in, mid_height_joins, eyelets, upper_loops, broken_upper_loops, lower_loops, lower_hook);
+        fields!(school: e_form, r_form, s_form, z_form);
+        fields!(school: lift_before_rounds, marks_after_word, join_capitals, print_capitals);
         visit("pressure_model", &mut school.contrast)?;
         visit(
             "no_lead_in_before",
