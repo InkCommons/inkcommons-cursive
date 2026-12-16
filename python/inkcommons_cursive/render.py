@@ -3,10 +3,17 @@ from math import ceil, hypot
 from PIL import Image, ImageDraw
 
 
-def masks(points, times_ms, size=(1120, 300), margin=28):
-    """Yield antialiased ink coverage for increasing playback timestamps."""
-    left, top = min(p.x for p in points), min(p.y for p in points)
-    w, h = max(p.x for p in points) - left, max(p.y for p in points) - top
+def masks(points, times_ms, size=(1120, 300), margin=28, *, bounds=None):
+    """Yield antialiased ink coverage for increasing playback timestamps.
+
+    Pass shared (left, top, right, bottom) writing coordinates to compare
+    several samples at the same scale and baseline.
+    """
+    if bounds is None:
+        bounds = (min(p.x for p in points), min(p.y for p in points),
+                  max(p.x for p in points), max(p.y for p in points))
+    left, top, right, bottom = bounds
+    w, h = right - left, bottom - top
     if margin < 0 or min(size) <= 2 * margin:
         raise ValueError('Insufficient drawing area')
     aa = 4

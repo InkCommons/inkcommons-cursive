@@ -1,6 +1,6 @@
 # French school cursive study
 
-The default stays `connected`. It favors a flowing title. Choose `ecole` to study the pen lifts, joins and mark order described below.
+The default stays `connected`. It favors a flowing title. Choose `ecole` to study the pen lifts, joins and mark order described below. The [school model comparison](french-hands.md#school-models) covers the earlier slanted and upright models and both DGESCO 2013 presets.
 
 ## ecole
 

@@ -102,8 +102,9 @@ FLOWS = ('auto', 'ltr', 'rtl', 'vertical-rl', 'vertical-lr')
 
 
 # IDs match the public Rust FrenchHand enum.
-_HAND_IDS = dict(connected=0, everyday=1, anglaise=2, ronde=3, manuscript=4, ecole=5)
-HANDS = tuple(_HAND_IDS)
+HANDS = ('connected', 'everyday', 'anglaise', 'ronde', 'manuscript', 'ecole',
+         'anglaise-1900', 'traditionnelle', 'eduscol-2013-a', 'eduscol-2013-b')
+_HAND_IDS = {name: index for index, name in enumerate(HANDS)}
 
 
 def hand_pen(hand: str) -> CursiveOptions:

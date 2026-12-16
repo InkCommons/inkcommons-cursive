@@ -63,16 +63,17 @@ Open the generated file locally to edit samples and replay the paths. The page e
 
 ## Choose a hand
 
-Use `--hand everyday`, `connected` (default), `ecole`, `anglaise`, `ronde` or `manuscript`. These [interpretations of different writing traditions](docs/french-hands.md) vary the letter paths, pen settings and directional ink weight. Use the same seed to compare them.
+Use `--hand` with `connected` (default), `everyday`, `anglaise`, `ronde`, `manuscript` or a [school model](docs/french-hands.md#school-models) such as `anglaise-1900`, `traditionnelle`, `eduscol-2013-a`, `eduscol-2013-b` or `ecole`. Rust callers can [customize individual traits](docs/french-hands.md#choose-and-customize) with `SchoolFeatures`. These [interpretations of different writing traditions](docs/french-hands.md) vary the letter paths, pen settings and directional ink weight. Use the same seed to compare them.
 
 Select [`ecole`](docs/french-school-study.md#ecole) with `hand="ecole"` in Python, `FrenchHand::Ecole` in Rust or hand ID 5 in the C functions that take a hand. This synthetic school hand lifts before round letters and x, uses open exits and waits until the end of each word for marks. The lift rule applies even with a custom pen or `lift_before_rounds=False`.
 
 ```sh
 python3 examples/preview.py InkCommons --hand anglaise --output /tmp/anglaise
-python3 examples/specimens.py --output /tmp/six-hands
+python3 examples/specimens.py --output /tmp/inkcommons-hands
+python3 examples/specimens.py --school --output /tmp
 ```
 
-The second command produces an offline HTML player and a PNG comparison sheet. Use `--fonts` for the DejaVu font directory on other systems.
+Each specimen command produces an offline HTML player and a PNG comparison sheet. The school sheet uses the same scale for all five models. Use `--fonts` for the DejaVu font directory on other systems.
 
 ```python
 from inkcommons_cursive import hand_pen, layout_text
@@ -103,7 +104,7 @@ Use the returned order for playback. The y axis points down. A point with `pen_d
 
 ## French text
 
-Each call accepts a single line of up to 128 Unicode scalar values. All six hands support the following characters.
+Each call accepts a single line of up to 128 Unicode scalar values. All ten hands support the following characters.
 
 - The full Latin alphabet in both cases, including `à â ä ç é è ê ë î ï ô ö ù û ü ÿ` and their capitals.
 - The joined letters `œ Œ æ Æ`, each drawn as a single letter.

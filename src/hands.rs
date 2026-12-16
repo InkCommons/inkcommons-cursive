@@ -11,19 +11,51 @@ pub enum FrenchHand {
     Ronde = 3,
     Manuscript = 4,
     Ecole = 5,
+    Anglaise1900 = 6,
+    Traditionnelle = 7,
+    Eduscol2013A = 8,
+    Eduscol2013B = 9,
 }
 
 impl FrenchHand {
-    pub(crate) fn from_id(id: u32) -> Option<Self> {
-        Some(match id {
-            0 => Self::Connected,
-            1 => Self::Everyday,
-            2 => Self::Anglaise,
-            3 => Self::Ronde,
-            4 => Self::Manuscript,
-            5 => Self::Ecole,
-            _ => return None,
-        })
+    /// All hands in stable ABI order.
+    pub const ALL: [Self; 10] = [
+        Self::Connected,
+        Self::Everyday,
+        Self::Anglaise,
+        Self::Ronde,
+        Self::Manuscript,
+        Self::Ecole,
+        Self::Anglaise1900,
+        Self::Traditionnelle,
+        Self::Eduscol2013A,
+        Self::Eduscol2013B,
+    ];
+
+    /// Decode the numeric ID used by C and WebAssembly.
+    pub fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.get(id as usize).copied()
+    }
+
+    /// Stable spelling shared with the Python wrapper.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Connected => "connected",
+            Self::Everyday => "everyday",
+            Self::Anglaise => "anglaise",
+            Self::Ronde => "ronde",
+            Self::Manuscript => "manuscript",
+            Self::Ecole => "ecole",
+            Self::Anglaise1900 => "anglaise-1900",
+            Self::Traditionnelle => "traditionnelle",
+            Self::Eduscol2013A => "eduscol-2013-a",
+            Self::Eduscol2013B => "eduscol-2013-b",
+        }
+    }
+
+    /// Look up a hand by its case-sensitive name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|hand| hand.name() == name)
     }
 
     /// Pen settings can be edited independently of the actual letter forms.
@@ -34,7 +66,7 @@ impl FrenchHand {
             Self::Anglaise => (0.85, 0.50, 0.48, 0.87, 0.04, 0.98),
             Self::Ronde => (1.13, 0.0, 0.29, 0.79, 0.09, 1.0),
             Self::Manuscript => (0.83, 0.20, 1.02, 0.93, 0.07, 0.78),
-            Self::Ecole => (1.0, 0.04, 0.32, 0.92, 0.43, 0.70),
+            _ => return self.school_features().unwrap().pen(),
         };
         CursiveOptions {
             width,
@@ -52,7 +84,7 @@ impl FrenchHand {
     pub(crate) fn weight(self, (dx, dy): (f64, f64)) -> f64 {
         match self {
             Self::Ronde => (0.925 * dy - 0.38 * dx).abs().powf(1.65),
-            Self::Anglaise => (dy - 0.08 * dx).clamp(0., 1.).powf(2.35),
+            Self::Anglaise | Self::Anglaise1900 => (dy - 0.08 * dx).clamp(0., 1.).powf(2.35),
             Self::Manuscript => (0.72 * dy + 0.69 * dx).abs().powi(3),
             _ => (dy - 0.18 * dx).clamp(0., 1.).powf(1.35),
         }
@@ -64,15 +96,6 @@ mod tests {
     use super::*;
     use crate::{layout_french_hand, layout_text, FrenchStyle};
 
-    const ALL: [FrenchHand; 6] = [
-        FrenchHand::Connected,
-        FrenchHand::Everyday,
-        FrenchHand::Anglaise,
-        FrenchHand::Ronde,
-        FrenchHand::Manuscript,
-        FrenchHand::Ecole,
-    ];
-
     #[test]
     fn hand_changes_paths_even_with_identical_pen_settings() {
         let options = CursiveOptions {
@@ -80,7 +103,7 @@ mod tests {
             slant: 0.,
             ..Default::default()
         };
-        let paths: Vec<_> = ALL
+        let paths: Vec<_> = FrenchHand::ALL
             .into_iter()
             .map(|hand| {
                 layout_french_hand("InkCommons", 7, &options, &FrenchStyle::default(), hand)
@@ -97,8 +120,9 @@ mod tests {
 
     #[test]
     fn hands_preserve_stroke_order_and_pen_limits() {
-        for (id, hand) in ALL.into_iter().enumerate() {
+        for (id, hand) in FrenchHand::ALL.into_iter().enumerate() {
             assert_eq!(FrenchHand::from_id(id as u32), Some(hand));
+            assert_eq!(FrenchHand::from_name(hand.name()), Some(hand));
             let options = hand.pen();
             for text in [
                 "InkCommons",
@@ -118,18 +142,22 @@ mod tests {
                         .filter(|p| p.pen_down == 0)
                         .map(|p| p.letter)
                         .collect();
-                    if hand == FrenchHand::Ecole {
-                        assert_eq!(starts, [0, 3, 4, 7]);
-                    } else {
-                        assert_eq!(starts, [0, 3]);
-                    }
+                    let expected: &[u32] = match hand {
+                        FrenchHand::Ecole => &[0, 3, 4, 7],
+                        FrenchHand::Anglaise1900 => &[0, 1, 3, 4],
+                        FrenchHand::Traditionnelle => &[0, 1, 3, 4, 7],
+                        FrenchHand::Eduscol2013A => &[0, 0, 0, 1, 3, 4, 7],
+                        FrenchHand::Eduscol2013B => &[0, 0, 0, 1, 3, 4],
+                        _ => &[0, 3],
+                    };
+                    assert_eq!(starts, expected);
                 }
                 if hand == FrenchHand::Connected {
                     assert_eq!(p, layout_text(text, 7).unwrap());
                 }
             }
         }
-        assert_eq!(FrenchHand::from_id(6), None);
+        assert_eq!(FrenchHand::from_id(10), None);
     }
 
     #[test]

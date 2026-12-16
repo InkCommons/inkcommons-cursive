@@ -13,6 +13,10 @@ mod hands;
 mod handwriting;
 pub use hands::FrenchHand;
 mod letters;
+mod school;
+pub use school::{
+    EForm, LeadIn, PressureContrast, RForm, SForm, SchoolFeatures, SchoolProportions, ZForm,
+};
 #[cfg(feature = "opentype")]
 pub mod opentype;
 mod symbols;
@@ -20,9 +24,10 @@ mod writer;
 pub use writer::{Crossbar, HandPosition, Handedness, Writer};
 
 pub use handwriting::{
-    layout_french, layout_french_hand, layout_french_with_marks, layout_french_writer, layout_text,
-    layout_text_with_options, CursiveOptions, FrenchStyle, Gesture, LayoutError, MarkSchedule,
-    MarkSpan, MarkTiming, PenPoint,
+    layout_french, layout_french_hand, layout_french_with_marks, layout_french_writer,
+    layout_school, layout_school_with_options, layout_text, layout_text_with_options,
+    CursiveOptions, FrenchStyle, Gesture, LayoutError, MarkSchedule, MarkSpan, MarkTiming,
+    PenPoint,
 };
 
 use std::collections::{BTreeMap, HashSet};
@@ -315,6 +320,21 @@ pub unsafe extern "C" fn inkcommons_layout_french_v1(
         output,
         capacity,
     )
+}
+
+/// Look up a hand ID by UTF-8 name, or return -1 for an unknown name.
+///
+/// # Safety
+/// A non-null `name` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_hand_id(name: *const u8, len: usize) -> i32 {
+    if name.is_null() {
+        return -1;
+    }
+    std::str::from_utf8(std::slice::from_raw_parts(name, len))
+        .ok()
+        .and_then(FrenchHand::from_name)
+        .map_or(-1, |hand| hand as i32)
 }
 
 /// Get the recommended pen settings of a named hand by ID.

@@ -13,14 +13,7 @@ const LEFT: Writer = Writer {
 
 #[test]
 fn t_stem_unchanged_and_bar_reversed_for_all_styles() {
-    for hand in [
-        FrenchHand::Connected,
-        FrenchHand::Everyday,
-        FrenchHand::Anglaise,
-        FrenchHand::Ronde,
-        FrenchHand::Manuscript,
-        FrenchHand::Ecole,
-    ] {
+    for hand in FrenchHand::ALL {
         let run = |writer| {
             layout_french_writer("t", 7, &hand.pen(), &FrenchStyle::default(), hand, &writer)
                 .unwrap()
