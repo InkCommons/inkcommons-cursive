@@ -113,6 +113,7 @@
       <option>Vertical · columns to the left</option>
       <option>Vertical · columns to the right</option>
     </select>
+    <select id="hand" aria-label="French hand"></select>
     <label><input type="checkbox" id="animate" checked /> Animate paste</label>
   </section>
   <textarea
@@ -147,6 +148,7 @@
     const samples = [
       ["Mixed direction", "مرحبا InkCommons 2026"],
       ["French", "Écrire à la main"],
+      ["School cursive", "bonbon arbre rose savoir wagon jeu zèbre"],
       ["English", "Handwriting"],
       ["Spanish", "¡Hola! ¿Cómo estás?"],
       ["Vietnamese", "Tiếng Việt"],
@@ -170,6 +172,7 @@
       sample = $("#sample"),
       source = $("#source"),
       flow = $("#flow"),
+      hand = $("#hand"),
       page = $("#page"),
       sheet = $("#sheet"),
       canvas = $("canvas"),
@@ -286,7 +289,7 @@
       const bytes = new TextEncoder().encode(source.value);
       const input = engine.input();
       new Uint8Array(engine.memory.buffer, input, 512).set(bytes);
-      const n = engine.generate(bytes.length, flow.selectedIndex);
+      const n = engine.generate_hand(bytes.length, flow.selectedIndex, hand.selectedIndex);
       $("#message").textContent =
         n <= -4
           ? "Unsupported in this direction · U+" +
@@ -315,6 +318,14 @@
       )
         toggle();
     }
+    const decoder = new TextDecoder();
+    for (let id = 0; ; id++) {
+      const size = engine.hand_name(id);
+      if (!size) break;
+      const name = new Uint8Array(engine.memory.buffer, engine.input(), size);
+      hand.add(new Option(decoder.decode(name)));
+    }
+    hand.onchange = () => render();
     samples.forEach(([label]) => sample.add(new Option(label)));
     sample.onchange = () => {
       const [, text, mode = 0] = samples[sample.selectedIndex];
