@@ -137,6 +137,7 @@
       <option value="2" selected>2×</option>
       <option value="4">4×</option>
     </select>
+    <button id="download" disabled>Download InkML</button>
   </footer>
   <p>
     Try a sample or type up to 128 characters. Enter starts another line or
@@ -178,6 +179,7 @@
       canvas = $("canvas"),
       ctx = canvas.getContext("2d"),
       play = $("button"),
+      download = $("#download"),
       scrub = $("[type=range]");
     const engine = new WebAssembly.Instance(
       new WebAssembly.Module(
@@ -297,11 +299,13 @@
           : n < 0
             ? "Cannot lay out this text."
             : "";
+      // Copy the playback data since exporting can grow WebAssembly memory.
       data = new Float64Array(
         engine.memory.buffer,
         engine.points(),
         6 * Math.max(0, n),
-      );
+      ).slice();
+      download.disabled = n <= 0;
       time = duration = data.at(-3) || 0;
       stop();
       play.disabled = scrub.disabled = !duration;
@@ -339,6 +343,19 @@
       );
     flow.onchange = () => render();
     play.onclick = toggle;
+    download.onclick = () => {
+      const size = engine.export_inkml(0);
+      if (!size) {
+        $("#message").textContent = "Cannot export this sample.";
+        return;
+      }
+      const bytes = new Uint8Array(engine.memory.buffer, engine.inkml(), size);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([bytes], { type: "application/inkml+xml" }));
+      link.download = "writing.inkml";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    };
     scrub.oninput = () => {
       time = (duration * scrub.value) / 1000;
       stop();
