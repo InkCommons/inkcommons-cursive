@@ -1,54 +1,61 @@
-# InkCommons Cursive (experimental)
+# InkCommons Cursive
 
-A small Rust crate with Python access for experimenting with cursive animation. This first slice converts an existing raster ink mask into a deterministic, illustrative skeleton traversal order. It does **not** create cursive lettering from arbitrary text, infer authentic pen gestures, or reconstruct recorded timing or pressure. The animation prototype currently supplies its own shaped raster; it can be used without this crate.
+This experimental Rust crate generates French cursive pen paths from text. The Python wrapper loads a local shared library through ctypes. Each letter has a hand-authored sequence of Bézier curves. The layout engine connects adjacent letters, inserts pen lifts and returns to add marks. Time and pressure are synthetic.
 
-## Local development
+## Try it locally
+
+Build with Rust 1.82 or newer. Python 3.10+ needs NumPy for the wrapper and Pillow 9.2+ for previews.
 
 ```sh
-cargo test
 cargo build --release
-PYTHONPATH=python python -m unittest discover -s tests
+cargo test
+export PYTHONPATH="$PWD/python"
+python3 -m unittest discover -s tests
+python3 examples/preview.py InkCommons --output /tmp/inkcommons
+python3 examples/preview.py 'Il était une fois' --slant 0.04 --variation 0.5 \
+  --lift-before-rounds --immediate-marks --output /tmp/school
 ```
 
-Python requires NumPy. The Python wrapper loads the locally built library through `ctypes`; set `INKCOMMONS_CURSIVE_LIBRARY` to point to a compatible shared library elsewhere. Wheel packaging and cross-platform distributions are not yet provided.
+The script saves a PNG and an animated GIF. Use `--still` to skip the animation. The renderer samples elapsed time and interpolates the tip between points. GIF delays are rounded to 10 ms and the last frame holds for one second. Long previews use a lower frame rate.
 
-A production cursive engine needs versioned vector stroke and glyph data, genuine ligature rules, independent shaping/layout, explicit timing and pressure semantics, and tests for style variation and preservation. Those are not provided here. No files are read from the network and no renderer or editor is bundled.
-
-## Experimental vector study
-
-The Rust `layout_text` API and Python `layout_text(text, seed)` also expose an early, hand-authored vector study. Only a small subset of letters is supported; unsupported text is rejected. The trajectories, pressure and timing are synthetic. This is not yet a complete or visually validated French cursive profile. The original raster tracer remains separate.
-
-To inspect the study locally, install Pillow and NumPy, build the release library, and run:
-
-```sh
-PYTHONPATH=python python3 examples/preview.py InkCommons --output /tmp/inkcommons-cursive-study
-```
-
-This produces a PNG and an illustrative GIF. The renderer is not a recording and the GIF does not represent measured writing speed. See [the source notes](docs/french-cursive-references.md) and [profile design](docs/writing-profiles.md).
-
-### Style parameters
-
-`CursiveOptions` configures this experimental generator independently from the writing profile. Defaults preserve the original behavior. Inputs must be finite and within these inclusive ranges:
-
-| Parameter | Default | Range | Meaning |
-| --- | ---: | ---: | --- |
-| `width` | 1 | 0.5–2 | Horizontal scale |
-| `slant` | 0 | -0.5–0.5 | Horizontal shear; positive values lean right |
-| `variation` | 1 | 0–2 | Seeded variation in letter width, height and baseline |
-| `speed` | 1 | 0.1–5 | Scales generated times, including pen-up pauses |
-| `word_spacing` | 0.48 | 0.1–2 | Space advance in abstract units, before horizontal scaling |
-| `pressure_min` / `pressure_max` | 0.18 / 0.92 | 0–1 | Bounds for synthetic pressure, minimum must not exceed maximum |
+## Generate a gesture
 
 ```python
-from inkcommons_cursive import CursiveOptions, layout_text
+from inkcommons_cursive import CursiveOptions, FrenchStyle, layout_text
+from inkcommons_cursive.render import masks
 
-style = CursiveOptions(slant=0.15, variation=0.8, speed=1.2,
-                       pressure_min=0.1, pressure_max=0.9)
-points = layout_text('InkCommons', seed=7, options=style)
+pen = CursiveOptions(slant=0.18, variation=1, speed=1)
+style = FrenchStyle(o_exit=0.84, lift_before_rounds=False, defer_marks=True)
+points = layout_text('InkCommons', seed=7, options=pen, style=style)
+end = points[-1].time_ms
+frames = masks(points, (end * i / 120 for i in range(121)))
 ```
 
-The Rust equivalent is `layout_text_with_options(text, seed, &options)`. The older `layout_text(text, seed)` remains available with defaults. The seed makes variation reproducible; variation 0 removes the random per-letter variation. Preview flags have matching names, for example `--slant 0.15 --speed 1.2`. The GIF uses generated times, rounded to GIF frame precision.
+`masks` yields grayscale Pillow images with white ink on black, suitable for compositing. The Rust entry points are `layout_text`, `layout_text_with_options` and `layout_french`. The two existing C layout functions retain their ABI. Rebuild before using the updated Python wrapper, which calls `inkcommons_layout_french_v1`. Set `INKCOMMONS_CURSIVE_LIBRARY` to load a different compatible build.
 
-These controls do not yet choose a writing tradition, change individual letter shapes, or make the study a convincing cursive hand. Pressure and timing are synthetic; the pen rendering does not model a physical nib. Only the currently implemented character subset is supported.
+Use the returned order for playback. The y axis points down. A point with `pen_down == 0` starts a new path at its own position. Never connect it to the preceding position. `letter` is the zero-based character index in the input, including spaces. It can decrease when the pen returns to dot an earlier letter. Follow `time_ms` and keep the original sequence.
 
-The [French school-cursive study](docs/french-school-study.md) records which recommendations are reflected in the current trajectories and which are not yet implemented.
+Supported inputs are the 26 lowercase Latin letters, `àâäçéèêëîïôöùûü`, capitals `A C I L O` and ordinary spaces, up to 128 characters. Use precomposed accents. Unsupported letters, punctuation and empty input raise errors. The model describes a writing style independently of the language of the text.
+
+## Parameters
+
+All numeric values must be finite. Ranges include both endpoints.
+
+| Pen option | Default | Range | Effect |
+| --- | --- | --- | --- |
+| `width` | 1 | 0.5–2 | Horizontal scale |
+| `slant` | 0.18 | −0.5–0.5 | Rightward shear for positive values. Set to 0 for an upright base model |
+| `variation` | 1 | 0–2 | Seeded variation of proportions, bridges, slant, baseline and curvature |
+| `speed` | 1 | 0.1–5 | Playback speed including lifts |
+| `word_spacing` | 0.48 | 0.1–2 | Space advance before horizontal scaling |
+| `pressure_min`, `pressure_max` | 0.18, 0.92 | 0–1 | Bounds on simulated pressure, minimum ≤ maximum |
+
+The default slant was previously 0. Use the same seed and model revision for repeatable output. Variation 0 removes the seed dependence. Use matching CLI flags such as `--word-spacing` and `--pressure-min`.
+
+| French style | Default | CLI control |
+| --- | --- | --- |
+| `o_exit` | 0.84 body heights | `--o-exit` from 0.40 to 1.00 |
+| `lift_before_rounds` | false | `--lift-before-rounds` starts a new stroke before a, c, d, g, o and q, including accented forms |
+| `defer_marks` | true | `--immediate-marks` adds each dot, crossbar, accent or cedilla immediately and resumes at the previous exit |
+
+See the [French school study](docs/french-school-study.md), [references](docs/french-cursive-references.md) and [profile design](docs/writing-profiles.md). The separate `trace_mask` / `trace_skeleton` functions compute an illustrative traversal of a raster skeleton. Text generation does not use this traversal.

@@ -1,12 +1,16 @@
-# French school-cursive study
+# French school cursive study
 
-This experimental study translates selected recommendations into synthetic trajectories. It is not a certified implementation of a single official alphabet: the French education resources discuss alternatives and permit teachers to choose models. Visual review and additional letter work are still needed.
+The current profile is a synthetic interpretation. The connected default favors a flowing title. The optional school settings implement specific teaching recommendations. Neither is an official alphabet or a recording of a writer.
 
-| Feature | Study behavior | Reference and qualification |
+| Feature | Engine behavior | Reference |
 | --- | --- | --- |
-| `m`, `n` | Main path retraces the preceding downstroke before each bridge, without a pen lift. | [Éduscol, The shape of letters](https://eduscol.education.gouv.fr/sites/default/files/document/ressc1ecritureforme-lettres456435pdf-74256.pdf#page=8), p. 8. The shapes remain geometric approximations. |
-| `k` | A high loop and nearly straight downstroke, without a pen lift. | Same document, pp. 7 and 10; the proportions vary between teaching models. |
-| `o` to `m` / `n` | The current study retains a high exit and enters the following downstroke without repeating its baseline approach. | This is a chosen variant, not a universal obligation. The document discusses differing joining conventions on p. 11. |
-| `i`, `t` | A dot or crossbar is emitted as a separate pen stroke following the letter. | [Éduscol, Teaching cursive writing](https://eduscol.education.gouv.fr/sites/default/files/document/3-ra16c2fra3miseenoeuvreensecriturecursive635610pdf-74991.pdf#page=4), p. 4. |
+| Rounded letters | The isolated stroke starts near the upper right and turns left. Connected mode approaches the same start along the upper contour. | [Éduscol, Letter shapes](https://eduscol.education.gouv.fr/sites/default/files/document/ressc1ecritureforme-lettres456435pdf-74256.pdf#page=6), p. 6 |
+| Loops | The tall loops of b, f, h, k and l have a nearly straight descending stem before shear. Body height is 0.42 writing units. Tall loops reach about 2.7 body heights, t and d about 1.94. | Same document, pp. 7 and 10 |
+| Bridges | The m and n turn back along the downstroke before opening the next arch. Each bridge can vary in width and height. | Same document, p. 8 |
+| Joining | A letter starts at the preceding exit and takes its direction from the incoming tangent. The o exit is high by default and can be lowered. High exits also inform the approach after b, v and w. | Same document, pp. 11–12. Join height is a style choice. |
+| Capital I | An introductory loop and long downstroke lead to a low turn. The return through the foot connects directly to n. | [Montélimar teaching material, p. 3](https://ien-montelimar.web.ac-grenoble.fr/sites/default/files/Media/document/gestes_d_ecriture_-j_ecris_les_lettres_majuscules_cursives.pdf#page=3). The connected foot is an adaptation. |
+| Lifts and marks | Enable both `lift_before_rounds` and immediate marks (`defer_marks=False`) to practice the school sequence. Both modes break after q. The x uses two strokes. | [Éduscol, Teaching cursive writing](https://eduscol.education.gouv.fr/sites/default/files/document/3-ra16c2fra3miseenoeuvreensecriturecursive635610pdf-74991.pdf#page=4), p. 4 |
 
-The 2018 resource proposes pen lifts before rounded letters and after `q`; the present study retains some connected rounded-letter joins at the user's request and does not implement `q`. It therefore should not be described as fully implementing that recommendation. `I`, `C`, other letters, pressure and timing require further work. The sample image in `tests/fixtures/handwriting/` is one contemporary handwritten example, not a complete normative alphabet or recorded trajectory.
+The animation slows for sharp changes in direction and at the ends of strokes. Its pressure model filters the direction of motion over a short distance, giving more weight to descending strokes and tapering the ends. These are rendering choices. The [handwritten Combretum crop](../tests/fixtures/handwriting/) offers one example of a connected Co and a high om. A scan alone cannot establish pen timing or pressure.
+
+For review, compare `InkCommons`, `Combretum`, `écriture cursive`, `Il était une fois`, `Obsidian` and `Ardoisix`. Inspect the gesture as well as the final shape. Tests check the geometry of selected joins, the first bridge reversal, the tall k, mark order, the two joining policies and reproducibility. Unusual combinations of letters or extreme style parameters can still produce awkward seams and collisions.

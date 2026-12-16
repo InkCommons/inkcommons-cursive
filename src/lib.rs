@@ -1,11 +1,11 @@
-//! Experimental, deterministic raster-to-stroke-order primitives.
-//! This does not infer a real writer's gestures or shape text into cursive.
+//! Synthetic French cursive gestures and independent raster tracing primitives.
 
 mod handwriting;
 mod letters;
 
 pub use handwriting::{
-    layout_text, layout_text_with_options, CursiveOptions, LayoutError, PenPoint,
+    layout_french, layout_text, layout_text_with_options, CursiveOptions, FrenchStyle, LayoutError,
+    PenPoint,
 };
 
 use std::collections::{BTreeMap, HashSet};
@@ -200,6 +200,7 @@ pub unsafe extern "C" fn inkcommons_layout_text(
         len,
         seed,
         &CursiveOptions::default(),
+        &FrenchStyle::default(),
         output,
         capacity,
     )
@@ -224,7 +225,54 @@ pub unsafe extern "C" fn inkcommons_layout_text_with_options(
     if options.is_null() || options_size != std::mem::size_of::<CursiveOptions>() {
         return -1;
     }
-    layout_text_ffi(text, len, seed, &*options, output, capacity)
+    layout_text_ffi(
+        text,
+        len,
+        seed,
+        &*options,
+        &FrenchStyle::default(),
+        output,
+        capacity,
+    )
+}
+
+/// Versioned ABI. Flag 1 lifts before rounds, flag 2 marks immediately.
+/// No Rust booleans or enums cross the FFI boundary.
+#[repr(C)]
+pub struct FrenchOptionsV1 {
+    pub pen: CursiveOptions,
+    pub o_exit: f64,
+    pub flags: u32,
+}
+
+/// Generate French gestures with explicit join and mark policies.
+///
+/// # Safety
+/// Same pointer contract as `inkcommons_layout_text_with_options`, with
+/// an initialized, aligned `FrenchOptionsV1` for the settings.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_layout_french_v1(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    options: *const FrenchOptionsV1,
+    options_size: usize,
+    output: *mut PenPoint,
+    capacity: usize,
+) -> isize {
+    if options.is_null() || options_size != std::mem::size_of::<FrenchOptionsV1>() {
+        return -1;
+    }
+    let options = &*options;
+    if options.flags & !3 != 0 {
+        return -1;
+    }
+    let style = FrenchStyle {
+        lift_before_rounds: options.flags & 1 != 0,
+        defer_marks: options.flags & 2 == 0,
+        o_exit: options.o_exit,
+    };
+    layout_text_ffi(text, len, seed, &options.pen, &style, output, capacity)
 }
 
 unsafe fn layout_text_ffi(
@@ -232,6 +280,7 @@ unsafe fn layout_text_ffi(
     len: usize,
     seed: u64,
     options: &CursiveOptions,
+    style: &FrenchStyle,
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
@@ -242,7 +291,7 @@ unsafe fn layout_text_ffi(
         Ok(value) => value,
         Err(_) => return -1,
     };
-    let result = match layout_text_with_options(source, seed, options) {
+    let result = match layout_french(source, seed, options, style) {
         Ok(value) => value,
         Err(LayoutError::InvalidOptions) => return -1,
         Err(_) => return -2,
@@ -260,6 +309,35 @@ unsafe fn layout_text_ffi(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_layout_abi_keeps_capacity_checks_and_default_profile() {
+        let text = "école";
+        let expected = layout_text(text, 0).unwrap();
+        let mut out = vec![PenPoint::default(); expected.len()];
+        // The text and output are disjoint, initialized allocations.
+        unsafe {
+            let count =
+                inkcommons_layout_text(text.as_ptr(), text.len(), 0, std::ptr::null_mut(), 0);
+            assert_eq!(count, expected.len() as isize);
+            let pen = CursiveOptions::default();
+            let call = |buffer: &mut [PenPoint]| {
+                inkcommons_layout_text_with_options(
+                    text.as_ptr(),
+                    text.len(),
+                    0,
+                    &pen,
+                    std::mem::size_of_val(&pen),
+                    buffer.as_mut_ptr(),
+                    buffer.len(),
+                )
+            };
+            assert_eq!(call(&mut out[..1]), -3);
+            assert_eq!(out[0], PenPoint::default());
+            assert_eq!(call(&mut out), count);
+        }
+        assert_eq!(out, expected);
+    }
+
     #[test]
     fn rejects_invalid_and_empty() {
         assert_eq!(trace_mask(&[], 0, 0, 2), Err(TraceError::InvalidDimensions));

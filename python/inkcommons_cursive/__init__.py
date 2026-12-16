@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from dataclasses import dataclass
 import os
 import sys
 from pathlib import Path
@@ -50,12 +51,26 @@ class CursiveOptions(ctypes.Structure):
         'width', 'slant', 'variation', 'speed', 'word_spacing',
         'pressure_min', 'pressure_max')]
 
-    def __init__(self, width=1.0, slant=0.0, variation=1.0, speed=1.0,
+    def __init__(self, width=1.0, slant=0.18, variation=1.0, speed=1.0,
                  word_spacing=0.48, pressure_min=0.18, pressure_max=0.92):
         super().__init__(width, slant, variation, speed, word_spacing, pressure_min, pressure_max)
 
 
-def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None) -> list[PenPoint]:
+@dataclass(frozen=True)
+class FrenchStyle:
+    """Select the join height, pen lifts and timing of supplementary strokes."""
+    o_exit: float = 0.84
+    lift_before_rounds: bool = False
+    defer_marks: bool = True
+
+
+class _FrenchOptionsV1(ctypes.Structure):
+    _fields_ = [('pen', CursiveOptions), ('o_exit', ctypes.c_double),
+                ('flags', ctypes.c_uint32)]
+
+
+def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
+                *, style: FrenchStyle = FrenchStyle()) -> list[PenPoint]:
     """Experimental French-inspired trajectories; unsupported letters raise ValueError."""
     raw = text.encode('utf-8')
     options = options if options is not None else CursiveOptions()
@@ -63,12 +78,16 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None)
         raise TypeError('options must be CursiveOptions')
     if not 0 <= seed <= 2**64 - 1:
         raise ValueError('seed must be an unsigned 64-bit integer')
-    fn = _library().inkcommons_layout_text_with_options
+    if not isinstance(style, FrenchStyle):
+        raise TypeError('style must be FrenchStyle')
+    flags = int(style.lift_before_rounds) | (int(not style.defer_marks) << 1)
+    settings = _FrenchOptionsV1(options, style.o_exit, flags)
+    fn = _library().inkcommons_layout_french_v1
     fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
-                   ctypes.POINTER(CursiveOptions), ctypes.c_size_t,
+                   ctypes.POINTER(_FrenchOptionsV1), ctypes.c_size_t,
                    ctypes.POINTER(PenPoint), ctypes.c_size_t]
     fn.restype = ctypes.c_ssize_t
-    args = (raw, len(raw), seed, ctypes.byref(options), ctypes.sizeof(options))
+    args = (raw, len(raw), seed, ctypes.byref(settings), ctypes.sizeof(settings))
     count = fn(*args, None, 0)
     if count < 0:
         raise ValueError('Invalid options or empty, oversized or unsupported text')

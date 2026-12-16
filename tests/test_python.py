@@ -1,3 +1,4 @@
+import importlib.util
 import unittest
 import numpy as np
 from inkcommons_cursive import trace_skeleton
@@ -28,9 +29,41 @@ class LayoutTest(unittest.TestCase):
 
     def test_options_are_exposed_and_checked(self):
         from inkcommons_cursive import CursiveOptions, layout_text
-        a = layout_text('Co', options=CursiveOptions(variation=0))
+        a = layout_text('Co', options=CursiveOptions(variation=0, slant=0))
         b = layout_text('Co', options=CursiveOptions(variation=0, speed=2, slant=.2))
         self.assertAlmostEqual(b[-1].time_ms, a[-1].time_ms / 2)
         self.assertAlmostEqual(b[0].x, a[0].x - a[0].y * .2)
         with self.assertRaises(ValueError):
             layout_text('Co', options=CursiveOptions(pressure_min=.8, pressure_max=.2))
+
+    def test_style_and_deferred_marks(self):
+        from inkcommons_cursive import layout_text, FrenchStyle
+        def lifts(text, style):
+            return [p.letter for p in layout_text(text, style=style) if not p.pen_down]
+        self.assertEqual(lifts('été', FrenchStyle()), [0, 0, 1, 2])
+        self.assertEqual(lifts('Inka', FrenchStyle(lift_before_rounds=True)), [0, 3])
+        self.assertEqual(lifts('Inka', FrenchStyle()), [0])
+        self.assertEqual(lifts('lit', FrenchStyle(defer_marks=False)), [0, 1, 1, 2])
+        self.assertEqual(lifts('lit', FrenchStyle()), [0, 1, 2])
+        with self.assertRaises(ValueError):
+            layout_text('om', style=FrenchStyle(o_exit=float('nan')))
+
+
+@unittest.skipUnless(importlib.util.find_spec('PIL'), 'Optional Pillow renderer')
+class RenderingTest(unittest.TestCase):
+    def test_partial_frames_and_lifts(self):
+        from inkcommons_cursive import layout_text
+        from inkcommons_cursive.render import masks
+        points = layout_text('InkCommons', 7)
+        start = next(i for i, p in enumerate(points) if p.letter == 3)
+        before, after = points[start-1].time_ms, points[start].time_ms
+        end = points[-1].time_ms
+        blank, ink, paused, resumed, final = masks(
+            points, [0, before, (before+after)/2, after, end], size=(420,160))
+        self.assertIsNone(blank.getbbox())
+        self.assertIsNotNone(ink.getbbox())
+        self.assertEqual(ink.tobytes(), paused.tobytes())
+        self.assertEqual(ink.tobytes(), resumed.tobytes())
+        self.assertGreater(final.getbbox()[2], ink.getbbox()[2])
+        still = next(masks(points, [end], size=(420,160)))
+        self.assertEqual(final.tobytes(), still.tobytes())

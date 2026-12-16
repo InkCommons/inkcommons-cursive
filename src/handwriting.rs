@@ -1,5 +1,5 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
-use crate::letters::glyph;
+use crate::letters::{self, Cubic, Point};
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
 /// `pen_down == 0` is an explicit pen lift; pressure and timing are synthetic.
@@ -40,7 +40,7 @@ impl Default for CursiveOptions {
     fn default() -> Self {
         Self {
             width: 1.0,
-            slant: 0.0,
+            slant: 0.18,
             variation: 1.0,
             speed: 1.0,
             word_spacing: 0.48,
@@ -74,7 +74,169 @@ pub fn layout_text_with_options(
     seed: u64,
     options: &CursiveOptions,
 ) -> Result<Vec<PenPoint>, LayoutError> {
-    if !options.valid() {
+    layout_french(text, seed, options, &FrenchStyle::default())
+}
+
+/// French cursive variants, independent of global pen settings.
+#[derive(Clone, Copy, Debug)]
+pub struct FrenchStyle {
+    pub lift_before_rounds: bool,
+    pub defer_marks: bool,
+    /// Height at the right edge of o, in body heights.
+    pub o_exit: f64,
+}
+
+impl Default for FrenchStyle {
+    fn default() -> Self {
+        Self {
+            lift_before_rounds: false,
+            defer_marks: true,
+            o_exit: 0.84,
+        }
+    }
+}
+
+const BODY: f64 = 0.42;
+
+struct Frame {
+    origin: f64,
+    baseline: f64,
+    width: f64,
+    height: f64,
+    lean: f64,
+    bow: f64,
+}
+
+impl Frame {
+    // Smooth displacement in local coordinates keeps retraced points aligned.
+    fn map(&self, (x, y): Point) -> Point {
+        let bend = self.bow * (x * 3.1 + y * 1.7).sin();
+        (
+            self.origin + BODY * (x * self.width + y * self.lean + bend),
+            self.baseline - BODY * (y * self.height + self.bow * (x * 2.7 - y * 0.9).sin()),
+        )
+    }
+}
+
+#[derive(Default)]
+struct Pen {
+    points: Vec<PenPoint>,
+    last: Point,
+}
+
+impl Pen {
+    fn push(&mut self, (x, y): Point, letter: u32, down: bool) {
+        self.points.push(PenPoint {
+            x,
+            y,
+            letter,
+            pen_down: down as u8,
+            ..Default::default()
+        });
+        self.last = (x, y);
+    }
+
+    fn trace(&mut self, curve: Cubic, letter: u32) {
+        let (a, b, c, d) = (self.last, curve.0, curve.1, curve.2);
+        // Bound each chord, including long loops and near-stationary cusps.
+        let longest = [distance(a, b), distance(b, c), distance(c, d)]
+            .into_iter()
+            .fold(0., f64::max);
+        let count = (longest * 3. / 0.024).ceil().max(5.) as usize;
+        for i in 1..=count {
+            let t = i as f64 / count as f64;
+            let u = 1. - t;
+            let at = |a: f64, b: f64, c: f64, d: f64| {
+                u * u * u * a + 3. * u * t * (u * b + t * c) + t * t * t * d
+            };
+            self.push(
+                (at(a.0, b.0, c.0, d.0), at(a.1, b.1, c.1, d.1)),
+                letter,
+                true,
+            );
+        }
+    }
+
+    fn finish_marks(&mut self, pending: &mut Vec<(u32, Point, Point)>) {
+        let mut previous = None;
+        for (letter, a, b) in pending.drain(..) {
+            if previous != Some((letter, a)) {
+                self.push(a, letter, false);
+            }
+            self.trace(Cubic(a, b, b), letter);
+            previous = Some((letter, b));
+        }
+    }
+}
+
+fn distance(a: Point, b: Point) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+// Integrate motion in writing coordinates before the optional display shear.
+// Over a short arc, compare incoming/outgoing directions. Slow down in tight
+// bends and taper at lifts. Filtering is by distance, independent of knot count.
+fn dynamics(points: &mut [PenPoint], options: &CursiveOptions) {
+    let mut time = 0.;
+    let mut previous = None;
+    for stroke in points.chunk_by_mut(|_, b| b.pen_down != 0) {
+        let xy = |p: &PenPoint| (p.x, p.y);
+        if let Some(last) = previous {
+            time += 75. + distance(last, xy(&stroke[0])).sqrt() * 65.;
+        }
+        previous = stroke.last().map(xy);
+        let mut arc = vec![0.; stroke.len()];
+        for (i, pair) in stroke.windows(2).enumerate() {
+            arc[i + 1] = arc[i] + distance(xy(&pair[0]), xy(&pair[1]));
+        }
+        let length = arc[arc.len() - 1];
+        let (mut lo, mut hi) = (0, 0);
+        let mut load = 0.;
+        for i in 0..stroke.len() {
+            while lo + 1 < i && arc[lo + 1] < arc[i] - 0.044 {
+                lo += 1;
+            }
+            while hi + 1 < stroke.len() && arc[hi] < arc[i] + 0.044 {
+                hi += 1;
+            }
+            let (a, b, c) = (xy(&stroke[lo]), xy(&stroke[i]), xy(&stroke[hi]));
+            let unit = |p: Point, q: Point| {
+                let d = distance(p, q).max(1e-10);
+                ((q.0 - p.0) / d, (q.1 - p.1) / d)
+            };
+            let (v, w) = (unit(a, b), unit(b, c));
+            let bend = (1. - v.0 * w.0 - v.1 * w.1).clamp(0., 2.);
+            let edge = arc[i].min(length - arc[i]);
+            let taper = (edge / 0.115).min(1.);
+            let ds = if i > 0 { arc[i] - arc[i - 1] } else { 0. };
+            if i > 0 {
+                time += (ds * (192. + 183. * bend.sqrt() + 110. * (1. - taper))).max(0.001);
+            }
+            let direction = unit(a, c);
+            let weight = (direction.1 - 0.18 * direction.0).clamp(0., 1.).powf(1.35);
+            load += (weight - load) * (1. - (-ds / 0.027).exp());
+            let pressure = if length < 0.05 {
+                0.73
+            } else {
+                (0.04 + 0.96 * load) * (0.16 + 0.84 * taper)
+            };
+            stroke[i].pressure =
+                options.pressure_min + pressure * (options.pressure_max - options.pressure_min);
+            stroke[i].time_ms = time / options.speed;
+        }
+    }
+    for p in points {
+        p.x = p.x * options.width - p.y * options.slant;
+    }
+}
+
+pub fn layout_french(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+) -> Result<Vec<PenPoint>, LayoutError> {
+    if !options.valid() || !(0.40..=1.0).contains(&style.o_exit) {
         return Err(LayoutError::InvalidOptions);
     }
     if text.trim().is_empty() {
@@ -84,145 +246,105 @@ pub fn layout_text_with_options(
         return Err(LayoutError::TooLong);
     }
     let mut random = seed;
-    let mut next_random = || {
+    let mut noise = || {
         random = random
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        ((random >> 33) as f64) / (u32::MAX as f64 / 2.0)
+        ((random >> 32) as f64 / u32::MAX as f64 * 2. - 1.) * options.variation
     };
-    let mut events = Vec::new();
-    let mut cursor_x = 0.0;
-    let mut baseline = 0.0;
-    let mut time = 0.0;
-    let mut last = (0.0, 0.0);
-    let mut pen_is_down = false;
-    let mut previous_was_o = false;
-    for (index, ch) in text.chars().enumerate() {
+    let mut pen = Pen::default();
+    let mut pending = Vec::new();
+    let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
+    let mut prev = None;
+    let mut chars = text.chars().enumerate().peekable();
+    while let Some((index, ch)) = chars.next() {
         if ch == ' ' {
-            cursor_x += options.word_spacing;
-            baseline = 0.0;
-            pen_is_down = false;
-            previous_was_o = false;
+            cursor += options.word_spacing;
+            baseline = 0.;
+            prev = None;
             continue;
         }
-        // This provisional capital begins at its upper right.
-        if ch == 'C' {
-            pen_is_down = false;
-        }
-        let (advance, curves) = glyph(ch).ok_or(LayoutError::UnsupportedCharacter(ch))?;
-        let stretch = 1.0 + (next_random() - 0.5) * 0.12 * options.variation;
-        let height = 1.0 + (next_random() - 0.5) * 0.08 * options.variation;
-        let target_baseline = (baseline * 0.55) + (next_random() - 0.5) * 0.07 * options.variation;
-        // The capital's first gesture begins at the top. A connected letter
-        // starts at the preceding exit, which may be above the baseline (o).
-        let start = if pen_is_down {
-            last
-        } else if ch == 'I' {
-            (cursor_x + 0.13 * stretch, target_baseline - 0.95 * height)
-        } else if ch == 'C' {
-            (cursor_x + 0.62 * stretch, target_baseline - 0.80 * height)
-        } else {
-            (cursor_x, baseline)
+        let next = chars.peek().map(|&(_, ch)| ch);
+        let terminal = next.is_none_or(|n| n == ' ' || n.is_uppercase());
+        let joined = prev.is_some()
+            && !ch.is_uppercase()
+            && !(style.lift_before_rounds && letters::round(ch));
+        let high = joined && prev.is_some_and(letters::high);
+        let glyph = letters::glyph(ch, joined, high, terminal, style.o_exit, noise() * 0.055)
+            .ok_or(LayoutError::UnsupportedCharacter(ch))?;
+        baseline = baseline * 0.64 + noise() * 0.026;
+        lean = lean * 0.48 + noise() * 0.046;
+        let frame = Frame {
+            origin: cursor,
+            baseline,
+            width: 1. + noise() * 0.091,
+            height: 1. + noise() * 0.098,
+            lean,
+            bow: noise() * 0.025,
         };
-        if !pen_is_down {
-            time += if events.is_empty() { 0.0 } else { 90.0 };
-            events.push(PenPoint {
-                x: start.0,
-                y: start.1,
-                pressure: 0.25,
-                time_ms: time,
-                letter: index as u32,
-                pen_down: 0,
-            });
+        let index = index as u32;
+        if !joined {
+            pen.push(frame.map(glyph.start), index, false);
         }
-        last = start;
-        // After the high exit of o, enter the first downstroke directly.
-        // Repeating the baseline entry would create a dip and a second ascent.
-        let skip_entry = previous_was_o && pen_is_down && matches!(ch, 'm' | 'n');
-        for c in curves.iter().skip(usize::from(skip_entry)) {
-            let p0 = last;
-            let p1 = (cursor_x + c.0 * stretch, target_baseline + c.1 * height);
-            let p2 = (cursor_x + c.2 * stretch, target_baseline + c.3 * height);
-            let p3 = (cursor_x + c.4 * stretch, target_baseline + c.5 * height);
-            for i in 1..=16 {
-                let t = i as f64 / 16.0;
-                let u = 1.0 - t;
-                let x = u.powi(3) * p0.0
-                    + 3.0 * u * u * t * p1.0
-                    + 3.0 * u * t * t * p2.0
-                    + t.powi(3) * p3.0;
-                let y = u.powi(3) * p0.1
-                    + 3.0 * u * u * t * p1.1
-                    + 3.0 * u * t * t * p2.1
-                    + t.powi(3) * p3.1;
-                let dx = x - last.0;
-                let dy = y - last.1;
-                let distance = dx.hypot(dy);
-                let down = if distance > 0.0 {
-                    (dy / distance).max(0.0)
-                } else {
-                    0.0
-                };
-                let pressure = (0.18 + 0.74 * down.powf(1.2)).clamp(0.0, 1.0);
-                time += distance * 260.0 + 0.2;
-                events.push(PenPoint {
-                    x,
-                    y,
-                    pressure,
-                    time_ms: time,
-                    letter: index as u32,
-                    pen_down: 1,
-                });
-                last = (x, y);
+        let mut path = glyph.path;
+        // Match the preceding exit tangent in world space, even with
+        // different letter heights. Keep the handle short at a high join.
+        if joined && pen.points.last().is_some_and(|p| p.pen_down != 0) {
+            let p = &pen.points[pen.points.len() - 2];
+            let v = (pen.last.0 - p.x, pen.last.1 - p.y);
+            let d = v.0.hypot(v.1);
+            let length = distance(pen.last, frame.map(path[0].0));
+            if d > 1e-8 && v.0 > 0. {
+                let handle = length.min(if high { 0.065 } else { 0.13 }) / d;
+                let first = path.remove(0);
+                pen.trace(
+                    Cubic(
+                        (pen.last.0 + handle * v.0, pen.last.1 + handle * v.1),
+                        frame.map(first.1),
+                        frame.map(first.2),
+                    ),
+                    index,
+                );
             }
         }
-        cursor_x += advance * stretch;
-        baseline = target_baseline;
-        pen_is_down = true;
-        // A dot or crossbar is a separate, explicit pen lift, after the letter.
-        if ch == 'i' || ch == 't' {
-            let start = if ch == 'i' {
-                (cursor_x - 0.21 * stretch, baseline - 0.73 * height)
-            } else {
-                (cursor_x - 0.45 * stretch, baseline - 0.46 * height)
-            };
-            let end = if ch == 'i' {
-                (start.0 + 0.012, start.1 + 0.012)
-            } else {
-                (cursor_x - 0.06 * stretch, start.1)
-            };
-            time += 90.0;
-            events.push(PenPoint {
-                x: start.0,
-                y: start.1,
-                pressure: 0.55,
-                time_ms: time,
-                letter: index as u32,
-                pen_down: 0,
-            });
-            time += (end.0 - start.0).hypot(end.1 - start.1) * 260.0 + 1.0;
-            events.push(PenPoint {
-                x: end.0,
-                y: end.1,
-                pressure: 0.55,
-                time_ms: time,
-                letter: index as u32,
-                pen_down: 1,
-            });
-            pen_is_down = false;
+        for Cubic(a, b, c) in path {
+            pen.trace(Cubic(frame.map(a), frame.map(b), frame.map(c)), index);
         }
-        previous_was_o = ch == 'o';
+        if let Some((start, path)) = glyph.second {
+            pen.push(frame.map(start), index, false);
+            for Cubic(a, b, c) in path {
+                pen.trace(Cubic(frame.map(a), frame.map(b), frame.map(c)), index);
+            }
+        }
+        cursor = pen.last.0;
+        // A terminal s ends on the left of its bowl. Advance past the
+        // bowl before a space or a new capital.
+        if ch == 's' && terminal {
+            cursor = frame.map((0.94, 0.)).0;
+        }
+        if ch == 'q' {
+            cursor += 0.12;
+        }
+        pending.extend(
+            glyph
+                .marks
+                .into_iter()
+                .map(|(a, b)| (index, frame.map(a), frame.map(b))),
+        );
+        let boundary =
+            terminal || ch == 'q' || (style.lift_before_rounds && next.is_some_and(letters::round));
+        if boundary || (!style.defer_marks && !pending.is_empty()) {
+            let continuation = pen.last;
+            pen.finish_marks(&mut pending);
+            if !boundary {
+                pen.push(continuation, index, false);
+            }
+        }
+        prev = (!boundary).then_some(ch);
     }
-    for event in &mut events {
-        event.x = event.x * options.width - event.y * options.slant;
-        event.time_ms /= options.speed;
-        event.pressure = (options.pressure_min
-            + (event.pressure - 0.18) / 0.74 * (options.pressure_max - options.pressure_min))
-            .clamp(options.pressure_min, options.pressure_max);
-    }
-    Ok(events)
+    dynamics(&mut pen.points, options);
+    Ok(pen.points)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,15 +397,26 @@ mod tests {
     fn bridges_retrace_the_first_downstroke_without_a_pen_lift() {
         let options = CursiveOptions {
             variation: 0.0,
+            slant: 0.0,
             ..Default::default()
         };
         for letter in ["m", "n"] {
             let points = layout_text_with_options(letter, 0, &options).unwrap();
             assert_eq!(points.iter().filter(|p| p.pen_down == 0).count(), 1);
-            let (top, bottom, return_top) = (points[16], points[32], points[48]);
-            assert!(top.y < -0.4 && bottom.y.abs() < 0.01 && return_top.y < -0.4);
-            assert!((bottom.x - top.x).abs() < 0.01);
-            assert!(return_top.x > top.x);
+            // Detect the first turn and its retrace geometrically, independent
+            // of how many samples the cubic required.
+            let bottom = points
+                .windows(3)
+                .position(|p| p[1].y > p[0].y && p[1].y > p[2].y)
+                .unwrap()
+                + 1;
+            assert!(points[bottom].y.abs() < 0.01);
+            let before = points[..bottom].iter().rev().find(|p| p.y < -0.10).unwrap();
+            let after = points[bottom..].iter().find(|p| p.y < -0.10).unwrap();
+            assert!((before.x - after.x).abs() < 0.015);
+            assert!(points[bottom..]
+                .iter()
+                .any(|p| p.y < -0.40 && p.x > after.x + 0.12));
         }
     }
 
@@ -291,20 +424,99 @@ mod tests {
     fn k_has_a_tall_loop_with_a_nearly_straight_downstroke() {
         let options = CursiveOptions {
             variation: 0.0,
+            slant: 0.0,
             ..Default::default()
         };
         let k = layout_text_with_options("k", 0, &options).unwrap();
         let n = layout_text_with_options("n", 0, &options).unwrap();
         let min_y = |p: &[PenPoint]| p.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
         assert!(min_y(&k) < min_y(&n) * 2.3);
-        assert!((k[32].x - k[48].x).abs() < 0.03);
+        let top = k.iter().position(|p| p.y == min_y(&k)).unwrap();
+        let stem = &k[top..];
+        let upper = stem.iter().find(|p| p.y > -0.78).unwrap();
+        let lower = stem.iter().find(|p| p.y > -0.10).unwrap();
+        assert!((upper.x - lower.x).abs() < 0.03);
+        assert!(k[..top].iter().any(|p| p.y < -0.8 && p.x > upper.x + 0.15));
+        assert!(k[..top].iter().any(|p| p.y > -0.3 && p.x < upper.x));
         assert_eq!(k.iter().filter(|p| p.pen_down == 0).count(), 1);
+    }
+
+    #[test]
+    fn joins_are_continuous_across_a_range_of_hands() {
+        for seed in 0..24 {
+            for pair in ["In", "nk", "Co", "om", "mo", "on", "ns", "mm"] {
+                let p = layout_text(pair, seed).unwrap();
+                let i = p.iter().position(|p| p.letter == 1).unwrap();
+                let (a, b, c) = (p[i - 2], p[i - 1], p[i]);
+                assert_eq!(c.pen_down, 1);
+                let u = (b.x - a.x, b.y - a.y);
+                let v = (c.x - b.x, c.y - b.y);
+                let cosine = (u.0 * v.0 + u.1 * v.1) / (u.0.hypot(u.1) * v.0.hypot(v.1));
+                assert!(cosine > 0.95, "{pair} seed {seed}: {cosine}");
+            }
+        }
+    }
+
+    #[test]
+    fn lifts_and_exit_height_are_independent() {
+        let options = CursiveOptions {
+            variation: 0.,
+            ..Default::default()
+        };
+        let style = FrenchStyle {
+            lift_before_rounds: true,
+            o_exit: 0.5,
+            ..Default::default()
+        };
+        let p = layout_french("Com", 7, &options, &style).unwrap();
+        let o: Vec<_> = p.iter().filter(|p| p.letter == 1).collect();
+        assert_eq!(o[0].pen_down, 0);
+        assert!(o[0].y < -0.3 && o[1].x < o[0].x);
+        assert!((o.last().unwrap().y + BODY * 0.5).abs() < 1e-8);
+        assert_eq!(p.iter().filter(|p| p.pen_down == 0).count(), 2);
+        let q = layout_text("qui", 0).unwrap();
+        assert_eq!(q.iter().find(|p| p.letter == 1).unwrap().pen_down, 0);
+    }
+
+    #[test]
+    fn pressure_builds_on_descents_and_speed_changes_through_turns() {
+        let p = layout_text("l", 7).unwrap();
+        let top = p.iter().position(|p| p.y < -0.9).unwrap();
+        let average = |s: &[PenPoint]| s.iter().map(|p| p.pressure).sum::<f64>() / s.len() as f64;
+        assert!(average(&p[top..]) > average(&p[..top]) + 0.2);
+        let speeds: Vec<_> = p
+            .windows(2)
+            .map(|p| (p[1].x - p[0].x).hypot(p[1].y - p[0].y) / (p[1].time_ms - p[0].time_ms))
+            .collect();
+        assert!(speeds.iter().any(|s| *s < 0.003) && speeds.iter().any(|s| *s > 0.0045));
+    }
+
+    #[test]
+    fn full_lowercase_inventory_is_finite_and_ordered() {
+        for text in [
+            "abcdefghijklmnopqrstuvwxyz",
+            "àâäçéèêëîïôöùûü",
+            "InkCommons Obsidian Ardoisix",
+            "Il était une fois",
+        ] {
+            let p = layout_text(text, 765).unwrap();
+            assert!(p
+                .iter()
+                .all(|p| p.x.is_finite() && p.y.is_finite() && p.pressure.is_finite()));
+            assert!(p.windows(2).all(|p| p[1].time_ms > p[0].time_ms));
+            for (i, c) in text.chars().enumerate() {
+                if c != ' ' {
+                    assert!(p.iter().any(|p| p.letter == i as u32 && p.pen_down == 1));
+                }
+            }
+        }
     }
 
     #[test]
     fn parameters_change_only_requested_channels_and_are_reproducible() {
         let base = CursiveOptions {
             variation: 0.0,
+            slant: 0.0,
             ..Default::default()
         };
         let plain = layout_text_with_options("Co", 1, &base).unwrap();
