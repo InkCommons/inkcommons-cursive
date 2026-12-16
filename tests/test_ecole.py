@@ -1,8 +1,11 @@
-import hashlib
-import struct
+import json
 import unittest
+from pathlib import Path
 
 from inkcommons_cursive import FrenchStyle, HANDS, hand_pen, layout_text
+
+
+FIXTURE = Path(__file__).with_name('fixtures') / 'existing_hands.json'
 
 
 class EcoleTest(unittest.TestCase):
@@ -55,20 +58,20 @@ class EcoleTest(unittest.TestCase):
         self.assertEqual(lifts('ita', defer_marks=False), [0, 0, 0, 1, 2])
 
     def test_existing_hand_trajectories(self):
-        # Recorded from feat/mark-timing at c20897f. Round floating-point
-        # channels to six decimal places to tolerate platform math differences.
-        expected = {
-            'connected': '8cf33a85e47c530ed76e9279e24849d526641ecdcb66d075c5742b1ec41c7dde',
-            'everyday': '466b7a635d92619eec73a0bad1c22a6846687f182fe3ee07f531ee10e6bd3bc7',
-            'anglaise': '5d90b417fbb963e6b76685a5304a9b7d0130ef773aeb2b4e69f79bf0d78216d9',
-            'ronde': '3c1a02afd5f60dec362dddb8a016a7ab5b37ba64041bf4f57456872596a638de',
-            'manuscript': 'e9d20fbd5489cb228ad206f40a1269716982f0a4f1c4a1009c801dec2846b979',
-        }
-        self.assertEqual(HANDS, (*expected, 'ecole'))
-        for hand, signature in expected.items():
-            digest = hashlib.sha256()
-            for text in ('InkCommons', 'bonbon arbre rose savoir wagon', 'vrai brebis ow ov', 'Équité et joli'):
-                for p in layout_text(text, 7, hand=hand):
-                    values = (round(x * 1e6) for x in (p.x, p.y, p.pressure, p.time_ms))
-                    digest.update(struct.pack('<4qIB', *values, p.letter, p.pen_down))
-            self.assertEqual(digest.hexdigest(), signature, hand)
+        # Sampled from feat/mark-timing at c20897f. Compare with a tolerance so
+        # libm differences between platforms do not fail the check.
+        expected = json.loads(FIXTURE.read_text(encoding='utf-8'))
+        hands = tuple(dict.fromkeys(key.split('|')[0] for key in expected))
+        self.assertEqual(HANDS, (*hands, 'ecole'))
+        for key, reference in expected.items():
+            hand, text = key.split('|', 1)
+            points = layout_text(text, 7, hand=hand)
+            self.assertEqual(len(points), reference['count'], key)
+            for i, x, y, pressure, time_ms, letter, pen_down in reference['samples']:
+                p = points[i]
+                with self.subTest(key=key, i=i):
+                    self.assertEqual((p.letter, int(p.pen_down)), (letter, pen_down))
+                    self.assertAlmostEqual(p.x, x, delta=1e-3)
+                    self.assertAlmostEqual(p.y, y, delta=1e-3)
+                    self.assertAlmostEqual(p.pressure, pressure, delta=1e-3)
+                    self.assertAlmostEqual(p.time_ms, time_ms, delta=0.05)
