@@ -57,14 +57,7 @@ fn independent_mark_order_and_word_boundaries() {
 
 #[test]
 fn every_schedule_preserves_complete_marks_and_time_order() {
-    for hand in [
-        FrenchHand::Connected,
-        FrenchHand::Ronde,
-        FrenchHand::Anglaise,
-        FrenchHand::Everyday,
-        FrenchHand::Manuscript,
-        FrenchHand::Ecole,
-    ] {
+    for hand in FrenchHand::ALL {
         let pen = hand.pen();
         let style = FrenchStyle {
             lift_before_rounds: true,

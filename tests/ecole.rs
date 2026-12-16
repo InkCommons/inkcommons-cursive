@@ -131,3 +131,23 @@ fn word_marks_wait_across_rounds_and_x() {
         assert_eq!(path.points[mark.range.start].letter, i as u32);
     }
 }
+
+#[test]
+fn school_eyelets_are_continuous_turns() {
+    use FrenchHand::{Anglaise1900, Eduscol2013A, Traditionnelle};
+    for hand in [Anglaise1900, Traditionnelle, Eduscol2013A] {
+        for letter in ["r", "v", "w", "b", "s"] {
+            let path = render(letter, 7, hand);
+            assert_eq!(path.iter().filter(|p| p.pen_down == 0).count(), 1);
+            // Restrict the count to the upper body, excluding the tall
+            // loop of b and the closure of s near the baseline.
+            let end = path.iter().rposition(|p| p.y < -0.32).unwrap();
+            let start = path[..end].iter().rposition(|p| p.y > -0.28).unwrap();
+            assert_eq!(
+                crossings(&path[start..=end]),
+                usize::from(hand != Eduscol2013A),
+                "{hand:?} {letter}"
+            );
+        }
+    }
+}

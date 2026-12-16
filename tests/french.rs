@@ -3,14 +3,7 @@ use inkcommons_cursive::{layout_french_hand, layout_text, FrenchHand, FrenchStyl
 #[test]
 fn every_printable_character_leaves_ink_in_each_hand() {
     let ascii: String = ('!'..='~').collect();
-    for hand in [
-        FrenchHand::Connected,
-        FrenchHand::Everyday,
-        FrenchHand::Anglaise,
-        FrenchHand::Ronde,
-        FrenchHand::Manuscript,
-        FrenchHand::Ecole,
-    ] {
+    for hand in FrenchHand::ALL {
         for text in [
             ascii.as_str(),
             "àâäçéèêëîïôöùûüÿæœÀÂÄÇÉÈÊËÎÏÔÖÙÛÜŸÆŒ",

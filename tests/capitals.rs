@@ -72,14 +72,7 @@ fn capital_a_has_a_separate_bar_and_preserves_accents() {
 
 #[test]
 fn both_alphabets_cover_french_in_every_hand() {
-    for hand in [
-        FrenchHand::Connected,
-        FrenchHand::Everyday,
-        FrenchHand::Anglaise,
-        FrenchHand::Ronde,
-        FrenchHand::Manuscript,
-        FrenchHand::Ecole,
-    ] {
+    for hand in FrenchHand::ALL {
         for mode in [Never, Always] {
             let style = FrenchStyle {
                 ornate_capitals: mode,

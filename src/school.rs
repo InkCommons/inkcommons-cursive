@@ -175,3 +175,77 @@ impl From<FrenchHand> for LetterForms {
         }
     }
 }
+
+impl FrenchHand {
+    /// Editable traits of a school hand. Other writing traditions return None.
+    pub fn school_features(self) -> Option<SchoolFeatures> {
+        let seyes = SchoolProportions {
+            upper_height: 3.,
+            lower_depth: 2.,
+            t_height: 2.,
+            d_height: 2.,
+        };
+        // The 10/8/10 ruling gives 1.25 units on either side of the body.
+        let ministry = SchoolProportions {
+            upper_height: 2.25,
+            lower_depth: 1.25,
+            t_height: 1.625,
+            d_height: 2.25,
+        };
+        let upright = SchoolFeatures {
+            join_capitals: false,
+            marks_after_word: false,
+            slant: 0.,
+            contrast: PressureContrast::Monoline,
+            ..Default::default()
+        };
+        Some(match self {
+            Self::Ecole => SchoolFeatures::default(),
+            Self::Anglaise1900 | Self::Traditionnelle => {
+                let traditional = SchoolFeatures {
+                    eyelets: true,
+                    s_form: SForm::Closed,
+                    proportions: Some(seyes),
+                    ..upright
+                };
+                if self == Self::Anglaise1900 {
+                    SchoolFeatures {
+                        slant: 0.45,
+                        contrast: PressureContrast::Pointed,
+                        lift_before_rounds: false,
+                        no_lead_in_before: "",
+                        ..traditional
+                    }
+                } else {
+                    traditional
+                }
+            }
+            Self::Eduscol2013A => SchoolFeatures {
+                lead_in: LeadIn::MidHeight,
+                no_lead_in_before: "acdg",
+                mid_height_joins: true,
+                broken_upper_loops: true,
+                e_form: EForm::Broken,
+                print_capitals: true,
+                proportions: Some(ministry),
+                ..upright
+            },
+            Self::Eduscol2013B => SchoolFeatures {
+                lead_in: LeadIn::None,
+                upper_loops: false,
+                lower_loops: false,
+                lower_hook: true,
+                e_form: EForm::Broken,
+                r_form: RForm::Script,
+                s_form: SForm::Script,
+                z_form: ZForm::Script,
+                no_join_after: "fgjy",
+                lift_before_rounds: false,
+                print_capitals: true,
+                proportions: Some(ministry),
+                ..upright
+            },
+            _ => return None,
+        })
+    }
+}

@@ -1,7 +1,8 @@
 use inkcommons_cursive::{
-    layout_french_hand, layout_school, FrenchHand, FrenchStyle, LayoutError, LeadIn,
+    layout_french_hand, layout_school, FrenchHand, FrenchStyle, LayoutError, LeadIn, PenPoint,
     SchoolFeatures, SchoolProportions,
 };
+use FrenchHand::{Anglaise1900, Eduscol2013A as A, Eduscol2013B as B, Traditionnelle};
 
 #[test]
 fn edit_one_feature_at_a_time() {
@@ -50,4 +51,179 @@ fn reject_invalid_rulings_before_sampling() {
         layout_school("l", 0, &model),
         Err(LayoutError::InvalidOptions)
     );
+}
+
+const BODY: f64 = 0.42;
+
+fn draw(hand: FrenchHand, text: &str) -> Vec<PenPoint> {
+    let mut pen = hand.pen();
+    pen.variation = 0.;
+    pen.slant = 0.;
+    layout_french_hand(text, 7, &pen, &FrenchStyle::default(), hand).unwrap()
+}
+
+fn first_stroke(points: &[PenPoint]) -> &[PenPoint] {
+    points.chunk_by(|_, b| b.pen_down != 0).next().unwrap()
+}
+
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() < 1e-8, "{a} vs {b}");
+}
+
+#[test]
+fn editable_presets_match_named_paths_and_ids() {
+    for (i, hand) in [FrenchHand::Ecole, Anglaise1900, Traditionnelle, A, B]
+        .into_iter()
+        .enumerate()
+    {
+        let text = "Cyril, bonbon arbre rose savoir wagon jeu zèbre";
+        assert_eq!(hand as usize, 5 + i);
+        let model = hand.school_features().unwrap();
+        assert_eq!(
+            layout_school(text, 7, &model).unwrap(),
+            layout_french_hand(text, 7, &hand.pen(), &FrenchStyle::default(), hand).unwrap()
+        );
+    }
+}
+
+#[test]
+fn historical_starts_closed_s_and_detached_capitals() {
+    for hand in [Anglaise1900, Traditionnelle] {
+        for letter in ["u", "n", "m", "l", "v", "s"] {
+            close(draw(hand, letter)[0].y, 0.);
+        }
+        let s = draw(hand, "s");
+        assert!(s.last().unwrap().x > BODY);
+        assert!(s
+            .iter()
+            .enumerate()
+            .any(|(i, a)| s.iter().skip(i + 10).any(|b| (a.x, a.y) == (b.x, b.y))));
+        let p = draw(hand, "In");
+        assert_eq!(p.iter().find(|p| p.letter == 1).unwrap().pen_down, 0);
+    }
+    assert!(Anglaise1900.pen().slant > 0.3);
+    let l = draw(Anglaise1900, "l");
+    let top = l.iter().position(|p| p.y == -3. * BODY).unwrap();
+    let mean = |p: &[PenPoint]| p.iter().map(|p| p.pressure).sum::<f64>() / p.len() as f64;
+    assert!(mean(&l[top..]) > mean(&l[..top]) + 0.2);
+}
+
+#[test]
+fn upright_rulings_control_stems_and_descenders() {
+    for (hand, upper, depth, t, d) in [
+        (Traditionnelle, 3., 2., 2., 2.),
+        (A, 2.25, 1.25, 1.625, 2.25),
+    ] {
+        close(hand.pen().slant, 0.);
+        for letter in ["b", "h", "k", "f", "l", "t", "d"] {
+            let path = draw(hand, letter);
+            let peak = first_stroke(&path).iter().map(|p| -p.y).fold(0., f64::max);
+            close(
+                peak / BODY,
+                match letter {
+                    "t" => t,
+                    "d" => d,
+                    _ => upper,
+                },
+            );
+            assert!(path.iter().all(|p| p.pressure == path[0].pressure));
+        }
+        for letter in ["f", "g", "j", "y", "z", "p", "q"] {
+            let path = draw(hand, letter);
+            let stroke = first_stroke(&path);
+            let low = stroke.iter().map(|p| p.y).fold(0., f64::max);
+            close(low / BODY, depth);
+            if matches!(letter, "p" | "q") {
+                let x = stroke.iter().find(|p| p.y == low).unwrap().x;
+                assert!(stroke
+                    .iter()
+                    .filter(|p| p.y > BODY * 0.5)
+                    .all(|p| (p.x - x).abs() < 0.01));
+            } else {
+                assert!(stroke.last().unwrap().y < 0.);
+            }
+        }
+    }
+}
+
+#[test]
+fn model_a_mid_height_round_restarts_and_final_s() {
+    for letter in ["b", "r", "n", "m", "v", "w", "y", "l", "e", "o", "q", "s"] {
+        let path = draw(A, &format!("{letter}u"));
+        close(path[0].y, -BODY / 2.);
+        let i = path.iter().position(|p| p.letter == 1).unwrap();
+        close(path[i - 1].y, -BODY / 2.);
+        assert_eq!(path[i].pen_down, 1);
+    }
+    for letter in ["a", "c", "d", "g", "à", "ç"] {
+        let path = draw(A, &format!("u{letter}"));
+        let i = path.iter().position(|p| p.letter == 1).unwrap();
+        assert_eq!(path[i].pen_down, 0);
+        assert!(path[i].y < -0.3 && path[i + 1].x < path[i].x);
+        assert!(path[i + 1..]
+            .iter()
+            .take_while(|p| p.pen_down != 0)
+            .any(|p| (p.x - path[i - 1].x).hypot(p.y - path[i - 1].y) < 0.015));
+    }
+    let final_s = draw(A, "s");
+    let medial = draw(A, "su");
+    let exit = medial.iter().rposition(|p| p.letter == 0).unwrap();
+    assert!(exit > final_s.len());
+    assert!(final_s
+        .iter()
+        .zip(&medial)
+        .all(|(p, q)| (p.x, p.y) == (q.x, q.y)));
+    assert!(final_s.last().unwrap().x < 0.15);
+}
+
+#[test]
+fn model_b_direct_starts_hooks_and_contextual_breaks() {
+    for letter in 'a'..='z' {
+        let path = draw(B, &letter.to_string());
+        assert!(path[0].y < -BODY * 0.49, "{letter}");
+    }
+    for letter in ["g", "j", "y"] {
+        let path = draw(B, letter);
+        let hook: Vec<_> = first_stroke(&path).iter().filter(|p| p.y > 0.04).collect();
+        assert!(hook
+            .windows(2)
+            .all(|p| p[1].y >= p[0].y && p[1].x <= p[0].x + 1e-10));
+        assert!(hook[0].x - hook.last().unwrap().x > 0.18);
+    }
+    let f = draw(B, "f");
+    assert!(first_stroke(&f).iter().all(|p| (p.x - f[0].x).abs() < 1e-8));
+    for letter in ["r", "s", "z"] {
+        assert!(draw(B, letter).iter().all(|p| p.y < 0.02));
+    }
+    for pair in ["je", "jy", "go", "an", "on", "ru"] {
+        let path = draw(B, pair);
+        let next = path.iter().find(|p| p.letter == 1).unwrap();
+        assert_eq!(
+            next.pen_down,
+            u8::from(!matches!(pair, "je" | "jy" | "go")),
+            "{pair}"
+        );
+    }
+}
+
+#[test]
+fn model_a_corners_keep_the_pen_down() {
+    for letter in ["e", "b", "h", "f", "l"] {
+        let path = draw(A, letter);
+        assert_eq!(path.iter().filter(|p| p.pen_down == 0).count(), 1);
+        // Look for a change of heading over 35 degrees at the start of
+        // the eye or ascender, before the pen reaches the top.
+        let height = if letter == "e" { 0.52 } else { 1. };
+        assert!(
+            path.windows(3).any(|p| {
+                let (u, v) = (
+                    (p[1].x - p[0].x, p[1].y - p[0].y),
+                    (p[2].x - p[1].x, p[2].y - p[1].y),
+                );
+                (p[1].y + height * BODY).abs() < 1e-8
+                    && u.0 * v.0 + u.1 * v.1 < 0.819 * u.0.hypot(u.1) * v.0.hypot(v.1)
+            }),
+            "{letter}"
+        );
+    }
 }

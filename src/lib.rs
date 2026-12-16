@@ -322,6 +322,21 @@ pub unsafe extern "C" fn inkcommons_layout_french_v1(
     )
 }
 
+/// Look up a hand ID by UTF-8 name, or return -1 for an unknown name.
+///
+/// # Safety
+/// A non-null `name` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_hand_id(name: *const u8, len: usize) -> i32 {
+    if name.is_null() {
+        return -1;
+    }
+    std::str::from_utf8(std::slice::from_raw_parts(name, len))
+        .ok()
+        .and_then(FrenchHand::from_name)
+        .map_or(-1, |hand| hand as i32)
+}
+
 /// Get the recommended pen settings of a named hand by ID.
 ///
 /// # Safety

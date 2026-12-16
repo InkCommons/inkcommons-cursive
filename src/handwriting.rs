@@ -1,7 +1,7 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
 use crate::letters::{self, Cubic, Point};
 use crate::school::LetterForms;
-use crate::{FrenchHand, PressureContrast, SForm, SchoolFeatures, Writer};
+use crate::{FrenchHand, PressureContrast, RForm, SForm, SchoolFeatures, Writer};
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
 /// `pen_down == 0` is an explicit pen lift; pressure and timing are synthetic.
@@ -504,6 +504,12 @@ pub(crate) fn plan_latin(
     let mut marks = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
+    let high_exit = |ch| match school {
+        Some(s) if s.mid_height_joins => false,
+        Some(s) if ch == 'r' => s.r_form == RForm::Script,
+        Some(s) if ch == 'b' => s.upper_loops || s.eyelets,
+        _ => letters::high(ch),
+    };
     let inherited = match (style.defer_marks, school) {
         (false, _) => MarkTiming::Letter,
         (true, Some(s)) if s.marks_after_word => MarkTiming::Word,
@@ -571,9 +577,7 @@ pub(crate) fn plan_latin(
                     || s.no_join_after.contains(letters::base(ch))
             });
         let joined = prev.is_some() && !ch.is_uppercase();
-        let high = joined
-            && prev.is_some_and(letters::high)
-            && !school.is_some_and(|s| s.mid_height_joins);
+        let high = prev.is_some_and(high_exit);
         let rhythm = noise() * 0.055;
         let mut glyph = if plain {
             letters::plain_capital(ch, terminal || detached_exit)
@@ -592,7 +596,7 @@ pub(crate) fn plan_latin(
                         glyph.advance = Some(glyph.end().0 - 0.26);
                     }
                 } else {
-                    glyph.exit_to_round(letters::high(ch));
+                    glyph.exit_to_round(high_exit(ch));
                 }
             }
         }
