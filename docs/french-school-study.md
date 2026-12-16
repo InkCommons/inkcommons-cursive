@@ -1,6 +1,22 @@
 # French school cursive study
 
-The current profile is a synthetic interpretation. The connected default favors a flowing title. The optional school settings implement specific teaching recommendations. Neither is an official alphabet or a recording of a writer.
+The default stays `connected`. It favors a flowing title. Choose `ecole` to study the pen lifts, joins and mark order described below.
+
+## ecole
+
+`ecole` is a synthetic interpretation of French school cursive. It has no status as an official alphabet. The strokes are original InkCommons Bézier paths. We used the ministry-backed [Marelle typeface](https://marelle.forge.apps.education.fr/) (spring 2026) only as a visual reference for letter shapes and joins. No font outlines were traced or copied.
+
+The DGESCO guide [*Modèles d’écriture scolaire* (2013), model A, pp. 14–23](https://eduscol.education.fr/document/15805/download#page=14) describes simplified details, upper starts for rounds and visual joins halfway up the lowercase body (pp. 17–18). [Model B, pp. 24–32](https://eduscol.education.fr/document/15805/download#page=24) describes contextual ligatures on pp. 27–28. In `ecole`, the entry adapts to the preceding exit. Compare the low approach in `re` with the high approach in `be`.
+
+For gesture and timing we follow [Éduscol, *Le geste d’écriture – Principes et points de vigilance* (July 2020), p. 3](https://eduscol.education.fr/document/13807/download#page=3).
+
+- **Lifts.** Before a, c, d, g, o and q the preceding stroke reaches toward the next bowl. The pen restarts near the upper right and moves left without a lead-in. The engine treats œ and æ as rounds too. The two arcs of x start with a lift each. The q retraces its stem to continue into u.
+- **Marks.** In `équipe` the pen finishes the final e before adding the accent and the dot. The default `word` timing also applies to t bars and cedillas. Explicit mark schedules and immediate marks remain available.
+- **Shape.** The b, v and w rise into an open hook. The o closes at the top and exits to the right. The r has a short shoulder. None of these turns forms an eyelet. The s keeps its rising baseline entry, the e takes the incoming direction without a break, and b, h, k, l and f retain their tall loops.
+
+Compare `bonbon`, `arbre`, `rose`, `savoir`, `wagon`, `vrai`, `brebis`, `ow` and `ov` in the [specimen player](french-hands.md#review). The pen preset is nearly upright with little variation and a narrow pressure range. These are design choices for legibility.
+
+## Connected hand
 
 | Feature | Engine behavior | Reference |
 | --- | --- | --- |
@@ -9,7 +25,7 @@ The current profile is a synthetic interpretation. The connected default favors 
 | Bridges | The m and n turn back along the downstroke before opening the next arch. Each bridge can vary in width and height. | Same document, p. 8 |
 | Joining | A letter starts at the preceding exit and takes its direction from the incoming tangent. The o exit is high by default and can be lowered. High exits also inform the approach after b, v and w. | Same document, pp. 11–12. Join height is a style choice. |
 | Capital I | An introductory loop and long downstroke lead to a low turn. The return through the foot connects directly to n. | [Montélimar teaching material, p. 3](https://ien-montelimar.web.ac-grenoble.fr/sites/default/files/Media/document/gestes_d_ecriture_-j_ecris_les_lettres_majuscules_cursives.pdf#page=3). The connected foot is an adaptation. |
-| Lifts and marks | Enable both `lift_before_rounds` and immediate marks (`defer_marks=False`) to practice the school sequence. Both modes break after q. The x uses two strokes. | [Éduscol, Teaching cursive writing](https://eduscol.education.gouv.fr/sites/default/files/document/3-ra16c2fra3miseenoeuvreensecriturecursive635610pdf-74991.pdf#page=4), p. 4 |
+| Lifts and marks | The default joins rounds and defers marks until the next lift. Set `lift_before_rounds=True` to interrupt before rounds. Either way, the pen lifts after q. The x uses two strokes. | [Éduscol, Teaching cursive writing](https://eduscol.education.gouv.fr/sites/default/files/document/3-ra16c2fra3miseenoeuvreensecriturecursive635610pdf-74991.pdf#page=4), p. 4 |
 
 The animation slows for sharp changes in direction and at the ends of strokes. Its pressure model filters the direction of motion over a short distance, giving more weight to descending strokes and tapering the ends. These are rendering choices. The [handwritten Combretum crop](../tests/fixtures/handwriting/) offers one example of a connected Co and a high om. A scan alone cannot establish pen timing or pressure.
 

@@ -102,7 +102,7 @@ FLOWS = ('auto', 'ltr', 'rtl', 'vertical-rl', 'vertical-lr')
 
 
 # IDs match the public Rust FrenchHand enum.
-_HAND_IDS = dict(connected=0, everyday=1, anglaise=2, ronde=3, manuscript=4)
+_HAND_IDS = dict(connected=0, everyday=1, anglaise=2, ronde=3, manuscript=4, ecole=5)
 HANDS = tuple(_HAND_IDS)
 
 

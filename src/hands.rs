@@ -10,6 +10,7 @@ pub enum FrenchHand {
     Anglaise = 2,
     Ronde = 3,
     Manuscript = 4,
+    Ecole = 5,
 }
 
 impl FrenchHand {
@@ -20,6 +21,7 @@ impl FrenchHand {
             2 => Self::Anglaise,
             3 => Self::Ronde,
             4 => Self::Manuscript,
+            5 => Self::Ecole,
             _ => return None,
         })
     }
@@ -32,6 +34,7 @@ impl FrenchHand {
             Self::Anglaise => (0.85, 0.50, 0.48, 0.87, 0.04, 0.98),
             Self::Ronde => (1.13, 0.0, 0.29, 0.79, 0.09, 1.0),
             Self::Manuscript => (0.83, 0.20, 1.02, 0.93, 0.07, 0.78),
+            Self::Ecole => (1.0, 0.04, 0.32, 0.92, 0.43, 0.70),
         };
         CursiveOptions {
             width,
@@ -61,12 +64,13 @@ mod tests {
     use super::*;
     use crate::{layout_french_hand, layout_text, FrenchStyle};
 
-    const ALL: [FrenchHand; 5] = [
+    const ALL: [FrenchHand; 6] = [
         FrenchHand::Connected,
         FrenchHand::Everyday,
         FrenchHand::Anglaise,
         FrenchHand::Ronde,
         FrenchHand::Manuscript,
+        FrenchHand::Ecole,
     ];
 
     #[test]
@@ -114,14 +118,18 @@ mod tests {
                         .filter(|p| p.pen_down == 0)
                         .map(|p| p.letter)
                         .collect();
-                    assert_eq!(starts, [0, 3]);
+                    if hand == FrenchHand::Ecole {
+                        assert_eq!(starts, [0, 3, 4, 7]);
+                    } else {
+                        assert_eq!(starts, [0, 3]);
+                    }
                 }
                 if hand == FrenchHand::Connected {
                     assert_eq!(p, layout_text(text, 7).unwrap());
                 }
             }
         }
-        assert_eq!(FrenchHand::from_id(5), None);
+        assert_eq!(FrenchHand::from_id(6), None);
     }
 
     #[test]

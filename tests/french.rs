@@ -9,6 +9,7 @@ fn every_printable_character_leaves_ink_in_each_hand() {
         FrenchHand::Anglaise,
         FrenchHand::Ronde,
         FrenchHand::Manuscript,
+        FrenchHand::Ecole,
     ] {
         for text in [
             ascii.as_str(),

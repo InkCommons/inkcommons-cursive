@@ -96,7 +96,9 @@ pub struct FrenchStyle {
     pub ornate_capitals: crate::OrnateCapitals,
     /// Where this fragment starts in the surrounding text.
     pub capital_context: crate::CapitalContext,
+    /// Ecole always lifts before rounds and x.
     pub lift_before_rounds: bool,
+    /// Defer to the next lift, or to the word boundary for Ecole.
     pub defer_marks: bool,
     /// Height at the right edge of o, in body heights.
     pub o_exit: f64,
@@ -145,7 +147,7 @@ impl MarkSchedule {
         })
     }
 
-    fn timing(self, ch: char, style: &FrenchStyle, plain: bool, segment: usize) -> MarkTiming {
+    fn timing(self, ch: char, inherited: MarkTiming, plain: bool, segment: usize) -> MarkTiming {
         match ch {
             'i' | 'j' => self.dots,
             't' => self.t_bars,
@@ -154,11 +156,7 @@ impl MarkSchedule {
             'F' | 'Z' | 'Æ' | 'Œ' => None,
             _ => self.accents,
         }
-        .unwrap_or(if style.defer_marks {
-            MarkTiming::Lift
-        } else {
-            MarkTiming::Letter
-        })
+        .unwrap_or(inherited)
     }
 }
 
@@ -452,6 +450,12 @@ pub(crate) fn plan_latin(
     let mut marks = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
+    let school = hand == FrenchHand::Ecole;
+    let inherited = match (style.defer_marks, hand) {
+        (false, _) => MarkTiming::Letter,
+        (true, FrenchHand::Ecole) => MarkTiming::Word,
+        (true, _) => MarkTiming::Lift,
+    };
     let mut context = style.capital_context;
     let mut input = text.chars().enumerate().peekable();
     let mut chars = std::iter::from_fn(|| {
@@ -500,9 +504,11 @@ pub(crate) fn plan_latin(
         }
         let next = chars.peek().map(|&(_, ch)| ch);
         let terminal = next.is_none_or(|n| !n.is_lowercase());
-        let joined = prev.is_some()
-            && !ch.is_uppercase()
-            && !(style.lift_before_rounds && letters::round(ch));
+        // Decide lifts on the outgoing side so mark scheduling and the
+        // next letter's entry always agree, even across a pen-up move.
+        let before_round = (style.lift_before_rounds || school) && next.is_some_and(letters::round);
+        let detached_exit = ch == 'X' || (ch == 'q' && !school);
+        let joined = prev.is_some() && !ch.is_uppercase();
         let high = joined && prev.is_some_and(letters::high);
         let rhythm = noise() * 0.055;
         let mut glyph = if plain {
@@ -511,6 +517,9 @@ pub(crate) fn plan_latin(
             letters::glyph(hand, ch, joined, high, terminal, style.o_exit, rhythm)
         }
         .ok_or(LayoutError::UnsupportedCharacter(ch))?;
+        if school && before_round && (ch.is_lowercase() || letters::base(ch) == 'C') {
+            glyph.exit_to_round(letters::high(ch));
+        }
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;
         let frame = Frame {
@@ -558,12 +567,12 @@ pub(crate) fn plan_latin(
         cursor = pen.last.0;
         // A terminal s ends on the left of its bowl. Advance past the
         // bowl before a space or a new capital.
-        if ch == 's' && terminal && hand == FrenchHand::Connected {
+        if ch == 's' && terminal && matches!(hand, FrenchHand::Connected | FrenchHand::Ecole) {
             cursor = frame.map((0.94, 0.)).0;
         }
         if let Some(width) = glyph.advance {
             cursor = frame.map((width, 0.)).0;
-        } else if matches!(ch, 'q' | 'X') {
+        } else if detached_exit {
             cursor += if ch == 'X' { BODY * 2.0 } else { 0.12 };
         }
         // A t bar is a separate stroke. Reverse only its anchors, before the
@@ -575,7 +584,7 @@ pub(crate) fn plan_latin(
         }
         let mut immediate = false;
         for (segment, (a, b)) in glyph.marks.into_iter().enumerate() {
-            let timing = schedule.timing(ch, style, plain, segment);
+            let timing = schedule.timing(ch, inherited, plain, segment);
             immediate |= timing == MarkTiming::Letter;
             pending.push(Mark {
                 letter: index,
@@ -586,8 +595,9 @@ pub(crate) fn plan_latin(
         }
         let boundary = terminal
             || glyph.advance.is_some()
-            || matches!(ch, 'q' | 'X')
-            || (style.lift_before_rounds && next.is_some_and(letters::round));
+            || detached_exit
+            || before_round
+            || (school && next == Some('x'));
         // A lift before a round letter, after q or before a capital does
         // not end a word. Keep word marks pending across these lifts.
         let word_end = next.is_none_or(|n| !n.is_alphabetic());
