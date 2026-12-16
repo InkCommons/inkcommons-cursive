@@ -32,16 +32,25 @@ The default `multiscript` feature adds `layout_page` in Rust and a `flow` parame
 from inkcommons_cursive import layout_text
 
 mixed = layout_text("مرحبا InkCommons 2026", seed=7)
-columns = layout_text("日本\n山川", flow="vertical-rl", line_pitch=1.8)
+vocalized = layout_text("مَرْحَبًا، كَيْفَ حَالُكَ؟ ١٢٣", seed=7)
+columns = layout_text("12月3日\n「こんにちは。」\n日本InkCommons",
+                      flow="vertical-rl", line_pitch=1.8, max_column_cells=8)
 ```
 
 - `auto` chooses a horizontal base direction per line. `ltr` and `rtl` set it explicitly. Bidirectional levels position runs and preserve the direction of numbers. Points stay in writing order, including returns to add marks. Right-aligned lines can have negative x coordinates.
-- `vertical-rl` and `vertical-lr` lay out upright cells top to bottom. A newline advances left or right by `line_pitch` (0.5 to 12 units). Both modes use the same repertoire of cells. Traditional Mongolian requires its own shaping model.
-- The limit is 128 Unicode scalars per page before normalization. The `letter` field indexes the first source scalar of a cluster. Clusters must compose to a single supported scalar. Unsupported content rejects the whole page. The C entry point `inkcommons_layout_page_v1` accepts a `PageOptionsV1` and returns `-4 - codepoint` for unsupported characters.
-- The Latin paths include additional accents and selected Vietnamese combinations. Greek, Russian and Hebrew use separate letterforms. Arabic has contextual connections, a lam-alef pair and delayed marks, with selected Persian and Urdu letters. Vocalization is outside this initial subset.
-- The vertical repertoire is small for Han and hiragana. Modern Hangul syllables are composed from component strokes. Tests check that each block produces ink. They do not establish native handwriting quality or correct stroke order for each form.
+- `vertical-rl` and `vertical-lr` advance top to bottom. A newline moves the next column left or right by `line_pitch` (0.5 to 12 units). For supported characters the engine uses [Unicode vertical orientation](https://www.unicode.org/reports/tr50/) via `unicode-vo`. It keeps Han, kana and Hangul upright and turns horizontal words 90° clockwise after shaping, preserving joins and delayed marks. One or two consecutive ASCII digits share one horizontal cell (*tate-chu-yoko*). Longer numbers turn sideways.
+- Vertical columns wrap only when you set `max_column_cells` to a positive integer in Python or `Some(n)` in Rust's `PageOptions`. The limit measures upright cell heights. Sideways words use their measured length and stay intact, even if a single word exceeds the limit. Wrapping does not implement Japanese line-breaking restrictions on punctuation.
+- The limit is 128 Unicode scalars per page before normalization. The `letter` field indexes the first source scalar of a cluster. Apart from the Arabic marks and join controls and the Brahmic syllables below, clusters must compose to a single supported scalar. In Brahmic text each scalar keeps its own index. Unsupported content rejects the whole page. Both C page functions return `-4 - codepoint` for unsupported characters. `inkcommons_layout_page_v1` keeps its original `PageOptionsV1` layout. `inkcommons_layout_page_v2` accepts `PageOptionsV2`, which contains the v1 options followed by a `uint32_t max_column_cells` (zero disables wrapping).
+- The Latin paths include additional accents and selected Vietnamese combinations. Greek, Russian and Hebrew use separate letterforms.
+- Horizontal Arabic covers U+0621–U+064A, including tatweel, plus the Persian and Urdu letters `پ چ ژ گ ک ی ٹ ڈ ڑ ں ے ھ ہ`. Contextual forms follow [Unicode joining types](https://www.unicode.org/Public/17.0.0/ucd/ArabicShaping.txt). ZWJ requests a joining form and ZWNJ breaks the connection. Lam combines with `ا أ إ آ`. Arabic punctuation `، ؛ ؟` keeps its own orientation. Both `٠١٢٣٤٥٦٧٨٩` and `۰۱۲۳۴۵۶۷۸۹` run left to right.
+- Each connected group starts with its right-to-left skeleton, followed by dots and other letter details, then harakat (U+064B–U+0652) and superscript alef (U+0670). Marks keep the base letter's index. Shadda sits closest to the letter under an upper vowel. Kasra stays below the body. This synthetic hand has no general mark collision avoidance, additional Quranic annotations, Arabic presentation forms or dedicated Nastaliq style. Syriac remains unsupported.
+- The basic hiragana and katakana sets include small and voiced forms. In columns, small kana and `、。` sit toward the upper right, `「」『』（）ー` turn clockwise and `…` stacks three dots. Modern Hangul syllables use component strokes. Han coverage remains small. Halfwidth kana, general fullwidth Latin text, most other Japanese punctuation and traditional Mongolian shaping are outside this subset. The strokes are synthetic and have not been validated as teaching models.
+- Devanagari (Hindi, Marathi, Nepali, Sanskrit), Bengali and Tamil are shaped as orthographic syllables: consonants joined by a virama, then a dependent vowel sign and marks. The pen writes the bodies of a word left to right, then the headline across the word, then the signs and marks above it. In Devanagari and Bengali, short i is placed before its cluster but written after it, with a curl reaching over the whole conjunct. Bengali e, ai, o and au start with the sign before the consonant.
+- Devanagari half forms drop a rightmost stem and keep the central stem of `क` and `फ`. The u and uu signs attach to the side of ra in `रु` and `रू`. Initial ra becomes a reph written last, and final ra becomes a stroke on the stem (rakar). `क्ष` and `ज्ञ` have their own forms. Other conjuncts, including stacked ones such as `ट्ट` and `द्ध`, show an explicit virama. Bengali uses reph, ra-phala, ya-phala and `ক্ষ`, and an explicit hasanta elsewhere. Tamil always shows the pulli. ZWNJ after a virama forces an explicit virama.
+- Tamil u and uu have consonant-specific forms for the 18 basic consonants, including `கு`, `கூ`, `மு` and `ரு`. The Grantha letters `ஜ ஷ ஸ ஹ` use a shared right-hand hook for each vowel length.
+- These synthetic Brahmic letterforms and stroke orders have not been verified by native writers. Gurmukhi, Gujarati, Odia, Telugu, Kannada, Malayalam and Sinhala are rejected. In vertical flow, Brahmic words turn sideways like other horizontal words.
 
-The study tests one phrase per language for the 20 languages in the reference catalog. Twelve examples currently produce paths. Eight exercise explicit rejection (Georgian, Amharic, Sanskrit, Bengali, Tamil, Pali in Burmese script, Syriac and traditional Mongolian). The examples are synthetic. None of the photographs in the atlas is traced or distributed with the engine.
+The study tests one phrase per language for the 20 languages in the reference catalog. Fifteen examples currently produce paths. Five exercise explicit rejection (Georgian, Amharic, Pali in Burmese script, Syriac and traditional Mongolian). The examples are synthetic. None of the photographs in the atlas is traced or distributed with the engine.
 
 ### Offline browser study
 
@@ -122,6 +131,18 @@ The default slant was previously 0. Use the same seed and model revision for rep
 | `o_exit` | 0.84 body heights | `--o-exit` from 0.40 to 1.00 |
 | `lift_before_rounds` | false | `--lift-before-rounds` starts a new stroke before a, c, d, g, o and q, including accented forms |
 | `defer_marks` | true | `--immediate-marks` adds each dot, crossbar, accent or cedilla immediately and resumes at the previous exit |
+| `accents` | inherit | `--accents` controls accents, diaereses and cedillas |
+| `dots` | inherit | `--dots` controls the dots on lowercase i and j |
+| `t_bars` | inherit | `--t-bars` controls lowercase t bars independently of direction |
+
+Each category accepts `letter` (finish the letter immediately), `lift` (at the next natural break in the joined stroke) or `word` (at the end of the alphabetic sequence). Omitted values inherit `defer_marks`, which selects `lift` when true and `letter` when false. At a shared boundary the pen finishes the current letter first, then the joined stroke, then the word. Within each group it returns to the letters in writing order.
+
+```python
+style = FrenchStyle(accents="letter", dots="word", t_bars="lift")
+points = layout_text("Équité et joli", style=style)
+```
+
+Rust callers can pass a `MarkSchedule` to `layout_french_with_marks` or set `PageOptions.marks` for Latin runs in `layout_page`. Both return a `Gesture` with ordered points and a range for each scheduled Latin stroke. The default schedule inherits `defer_marks`. In C, `inkcommons_layout_page_v1` uses the existing French style flags. Bits 2–3, 4–5 and 6–7 control accents, dots and t bars respectively (0 inherit, 1 letter, 2 lift, 3 word). Bits 8–9 still select ornate capitals.
 
 See the [French school study](docs/french-school-study.md), [references](docs/french-cursive-references.md) and [profile design](docs/writing-profiles.md). The separate `trace_mask` / `trace_skeleton` functions compute an illustrative traversal of a raster skeleton. Text generation does not use this traversal.
 

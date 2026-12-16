@@ -4,7 +4,8 @@
 mod scripts;
 #[cfg(feature = "multiscript")]
 pub use scripts::{
-    inkcommons_layout_page_v1, layout_page, Flow, Gesture, PageOptions, PageOptionsV1,
+    inkcommons_layout_page_v1, inkcommons_layout_page_v2, layout_page, Flow, PageOptions,
+    PageOptionsV1, PageOptionsV2,
 };
 mod capitals;
 pub use capitals::{CapitalContext, OrnateCapitals};
@@ -19,8 +20,9 @@ mod writer;
 pub use writer::{Crossbar, HandPosition, Handedness, Writer};
 
 pub use handwriting::{
-    layout_french, layout_french_hand, layout_french_writer, layout_text, layout_text_with_options,
-    CursiveOptions, FrenchStyle, LayoutError, PenPoint,
+    layout_french, layout_french_hand, layout_french_with_marks, layout_french_writer, layout_text,
+    layout_text_with_options, CursiveOptions, FrenchStyle, Gesture, LayoutError, MarkSchedule,
+    MarkSpan, MarkTiming, PenPoint,
 };
 
 use std::collections::{BTreeMap, HashSet};
@@ -219,6 +221,7 @@ pub unsafe extern "C" fn inkcommons_layout_text(
             &FrenchStyle::default(),
             FrenchHand::Connected,
             Writer::default(),
+            MarkSchedule::default(),
         ),
         output,
         capacity,
@@ -253,6 +256,7 @@ pub unsafe extern "C" fn inkcommons_layout_text_with_options(
             &FrenchStyle::default(),
             FrenchHand::Connected,
             Writer::default(),
+            MarkSchedule::default(),
         ),
         output,
         capacity,
@@ -260,6 +264,7 @@ pub unsafe extern "C" fn inkcommons_layout_text_with_options(
 }
 
 /// Versioned ABI. Flag 1 lifts before rounds, flag 2 marks immediately.
+/// Bits 2..7 optionally override accents, dots and t bars (see MarkSchedule::from_bits).
 /// Bits 8..9 select ornate capitals (sentence, word, always, never).
 /// No Rust booleans or enums cross the FFI boundary.
 #[repr(C)]
@@ -267,6 +272,20 @@ pub struct FrenchOptionsV1 {
     pub pen: CursiveOptions,
     pub o_exit: f64,
     pub flags: u32,
+}
+
+impl FrenchOptionsV1 {
+    fn decode(&self) -> Option<(FrenchStyle, MarkSchedule)> {
+        let style = FrenchStyle {
+            ornate_capitals: OrnateCapitals::from_id(self.flags >> 8)?,
+            capital_context: Default::default(),
+            lift_before_rounds: self.flags & 1 != 0,
+            defer_marks: self.flags & 2 == 0,
+            o_exit: self.o_exit,
+        };
+        let marks = MarkSchedule::from_bits((self.flags >> 2) & 0x3f)?;
+        Some((style, marks))
+    }
 }
 
 /// Generate French gestures with explicit join and mark policies.
@@ -406,22 +425,15 @@ unsafe fn layout_hand_ffi(
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
-    if options.flags & !0x303 != 0 {
+    let Some((style, schedule)) = options.decode() else {
         return -1;
-    }
-    let style = FrenchStyle {
-        ornate_capitals: crate::OrnateCapitals::from_id((options.flags >> 8) & 3).unwrap(),
-        capital_context: Default::default(),
-        lift_before_rounds: options.flags & 1 != 0,
-        defer_marks: options.flags & 2 == 0,
-        o_exit: options.o_exit,
     };
     layout_text_ffi(
         text,
         len,
         seed,
         &options.pen,
-        (&style, hand, writer),
+        (&style, hand, writer, schedule),
         output,
         capacity,
     )
@@ -432,7 +444,7 @@ unsafe fn layout_text_ffi(
     len: usize,
     seed: u64,
     options: &CursiveOptions,
-    (style, hand, writer): (&FrenchStyle, FrenchHand, Writer),
+    (style, hand, writer, schedule): (&FrenchStyle, FrenchHand, Writer, MarkSchedule),
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
@@ -443,11 +455,12 @@ unsafe fn layout_text_ffi(
         Ok(value) => value,
         Err(_) => return -1,
     };
-    let result = match layout_french_writer(source, seed, options, style, hand, &writer) {
-        Ok(value) => value,
-        Err(LayoutError::InvalidOptions) => return -1,
-        Err(_) => return -2,
-    };
+    let result =
+        match layout_french_with_marks(source, seed, options, style, hand, &writer, schedule) {
+            Ok(value) => value.points,
+            Err(LayoutError::InvalidOptions) => return -1,
+            Err(_) => return -2,
+        };
     write_points(&result, output, capacity)
 }
 

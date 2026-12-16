@@ -3,10 +3,13 @@
 mod alphabet;
 mod arabic;
 mod east;
+mod indic;
+mod kana;
 mod strokes;
+mod vertical;
 
 use crate::handwriting::{dynamics, plan_latin, Pen};
-use crate::{CursiveOptions, FrenchHand, FrenchStyle, LayoutError, PenPoint, Writer};
+use crate::{CursiveOptions, FrenchHand, FrenchStyle, Gesture, LayoutError, MarkSchedule, Writer};
 use unicode_bidi::{Level, ParagraphBidiInfo};
 use unicode_bidi_mirroring::get_mirrored;
 use unicode_normalization::UnicodeNormalization;
@@ -27,28 +30,29 @@ pub enum Flow {
 pub struct PageOptions {
     pub flow: Flow,
     pub line_pitch: f64,
+    /// Optional positive limit in upright cell heights for vertical flows.
+    /// A longer sideways word stays intact in a column of its own.
+    pub max_column_cells: Option<u32>,
     pub pen: CursiveOptions,
     pub style: FrenchStyle,
     pub hand: FrenchHand,
     pub writer: Writer,
+    /// Timing overrides for Latin runs.
+    pub marks: MarkSchedule,
 }
 impl Default for PageOptions {
     fn default() -> Self {
         Self {
             flow: Flow::Auto,
             line_pitch: 3.2,
+            max_column_cells: None,
             pen: Default::default(),
             style: Default::default(),
             hand: Default::default(),
             writer: Default::default(),
+            marks: Default::default(),
         }
     }
-}
-
-/// Pen samples in replay order, indexed by source Unicode scalar.
-#[derive(Debug, Default, PartialEq)]
-pub struct Gesture {
-    pub points: Vec<PenPoint>,
 }
 
 #[derive(Clone, Copy)]
@@ -66,7 +70,7 @@ struct Run {
 }
 
 fn blank() -> Gesture {
-    Gesture { points: Vec::new() }
+    Gesture::default()
 }
 
 fn append(target: &mut Gesture, mut source: Gesture, dx: f64, dy: f64) {
@@ -74,6 +78,12 @@ fn append(target: &mut Gesture, mut source: Gesture, dx: f64, dy: f64) {
         p.x += dx;
         p.y += dy;
     }
+    let offset = target.points.len();
+    for span in &mut source.marks {
+        span.range.start += offset;
+        span.range.end += offset;
+    }
+    target.marks.extend(source.marks);
     target.points.extend(source.points);
 }
 
@@ -89,15 +99,34 @@ fn units(line: &str, flow: Flow, offset: u32) -> Result<(Vec<Unit>, bool), Layou
     let mut units = Vec::new();
     for (pos, g) in line.grapheme_indices(true) {
         let level = levels[pos];
+        // Brahmic clusters are shaped per scalar by their own module.
+        if g.chars().next().is_some_and(indic::letter) {
+            // Decompose each source scalar on its own so that excluded
+            // precomposed letters (U+0958) keep their source index.
+            for source in g.chars() {
+                for c in std::iter::once(source).nfc() {
+                    units.push(Unit { c, at, level });
+                }
+                at += 1;
+            }
+            continue;
+        }
         let mut chars = g.nfc();
         let mut c = chars.next().unwrap();
-        if let Some(extra) = chars.next() {
-            return Err(LayoutError::UnsupportedCharacter(extra));
-        }
         if level.is_rtl() {
             c = get_mirrored(c).unwrap_or(c);
         }
-        units.push(Unit { c, at, level });
+        let unit = Unit { c, at, level };
+        let end = pos + g.len();
+        let next = (g.ends_with(arabic::control) && line[end..].starts_with(arabic::letter))
+            .then(|| levels[end]);
+        if arabic::letter(c) || arabic::control(c) || next.is_some() {
+            arabic::push_cluster(&mut units, unit, chars, next)?;
+        } else if let Some(extra) = chars.next() {
+            return Err(LayoutError::UnsupportedCharacter(extra));
+        } else {
+            units.push(unit);
+        }
         at += g.chars().count() as u32;
     }
     Ok((units, bidi.paragraph_level.is_rtl()))
@@ -105,16 +134,15 @@ fn units(line: &str, flow: Flow, offset: u32) -> Result<(Vec<Unit>, bool), Layou
 
 fn latin(units: &[Unit], seed: u64, settings: &PageOptions) -> Result<(Gesture, f64), LayoutError> {
     let text = units.iter().map(|u| u.c).collect::<String>();
-    let mut ink = Gesture {
-        points: plan_latin(
-            &text,
-            seed,
-            &settings.pen,
-            &settings.style,
-            settings.hand,
-            &settings.writer,
-        )?,
-    };
+    let mut ink = plan_latin(
+        &text,
+        seed,
+        &settings.pen,
+        &settings.style,
+        settings.hand,
+        &settings.writer,
+        settings.marks,
+    )?;
     let mut x = 0f64;
     for p in &mut ink.points {
         x = x.max(p.x);
@@ -180,11 +208,16 @@ fn horizontal(
                         1.
                     },
             )
-        } else if arabic::letter(c) {
-            while i < units.len() && arabic::letter(units[i].c) && units[i].level == level {
+        } else if arabic::in_word(c) {
+            while i < units.len() && arabic::in_word(units[i].c) && units[i].level == level {
                 i += 1;
             }
             arabic::word(&units[start..i])?
+        } else if indic::letter(c) {
+            while i < units.len() && units[i].level == level && indic::continues(c, units[i].c) {
+                i += 1;
+            }
+            indic::word(&units[start..i])?
         } else if let Some((g, marks)) = alphabet::form(c) {
             let mut pen = Pen::default();
             let scale = 0.057;
@@ -204,7 +237,13 @@ fn horizontal(
                     false,
                 );
             }
-            (Gesture { points: pen.points }, (g.0 as f64 + 1.6) * scale)
+            (
+                Gesture {
+                    points: pen.points,
+                    ..blank()
+                },
+                (g.0 as f64 + 1.6) * scale,
+            )
         } else if east::is_cell(c) {
             (east::cell(c, at)?, east::PITCH)
         } else {
@@ -256,7 +295,11 @@ fn latin_letter(c: char) -> bool {
 /// In vertical mode a newline starts the next column. Unsupported groups
 /// fail atomically. The returned order is the replay order.
 pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gesture, LayoutError> {
-    if !settings.writer.valid()
+    let vertical = matches!(settings.flow, Flow::VerticalLr | Flow::VerticalRl);
+    if settings
+        .max_column_cells
+        .is_some_and(|n| n == 0 || !vertical)
+        || !settings.writer.valid()
         || !settings.pen.valid()
         || !(0.40..=1.).contains(&settings.style.o_exit)
         || !(0.5..=12.).contains(&settings.line_pitch)
@@ -271,13 +314,13 @@ pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gest
     }
     let mut out = blank();
     let mut offset = 0;
-    let vertical = matches!(settings.flow, Flow::VerticalLr | Flow::VerticalRl);
     let mut pen = settings.pen;
     // Slant belongs to a cell or a baseline, never to the page as a whole.
     if vertical {
         pen.slant = 0.;
     }
     let mut baselines = Vec::new();
+    let mut column = 0;
     for (line_no, line) in text.split('\n').enumerate() {
         let next_offset = offset + line.chars().count() as u32 + 1;
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -285,28 +328,14 @@ pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gest
         if !line.chars().all(space) {
             let (items, rtl) = units(line, settings.flow, offset)?;
             if vertical {
-                let x = if settings.flow == Flow::VerticalRl {
-                    -pitch
-                } else {
-                    pitch
-                };
-                let mut y = 0.;
-                for u in items {
-                    if space(u.c) {
-                        y += settings.pen.word_spacing;
-                        continue;
-                    }
-                    let mut g = east::cell(u.c, u.at)?;
-                    vary(&mut g, seed, u.at, settings.pen.variation);
-                    append(&mut out, g, x / pen.width, y + 1.);
-                    y += east::PITCH;
-                }
+                vertical::line(&mut out, &items, &mut column, seed, settings)?;
             } else {
                 let g = horizontal(&items, rtl, seed.wrapping_add(line_no as u64), settings)?;
                 baselines.push((out.points.len()..out.points.len() + g.points.len(), pitch));
                 append(&mut out, g, 0., pitch);
             }
         }
+        column += 1;
         offset = next_offset;
     }
     if out.points.is_empty() {
@@ -350,17 +379,65 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
     output: *mut crate::PenPoint,
     capacity: usize,
 ) -> isize {
-    if text.is_null()
-        || len > 1024
-        || options.is_null()
-        || size != std::mem::size_of::<PageOptionsV1>()
-    {
+    if options.is_null() || size != std::mem::size_of::<PageOptionsV1>() {
+        return -1;
+    }
+    layout_page_ffi(text, len, seed, hand, (&*options, 0), output, capacity)
+}
+
+/// Version 2 extends the unchanged v1 options. Zero disables column wrapping.
+#[repr(C)]
+pub struct PageOptionsV2 {
+    pub page: PageOptionsV1,
+    pub max_column_cells: u32,
+}
+
+/// Lay out a page with optional vertical wrapping.
+///
+/// # Safety
+/// Same buffer contract as `inkcommons_layout_page_v1`, with an aligned,
+/// initialized `PageOptionsV2`.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_layout_page_v2(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    hand: u32,
+    options: *const PageOptionsV2,
+    size: usize,
+    output: *mut crate::PenPoint,
+    capacity: usize,
+) -> isize {
+    if options.is_null() || size != std::mem::size_of::<PageOptionsV2>() {
+        return -1;
+    }
+    let opts = &*options;
+    layout_page_ffi(
+        text,
+        len,
+        seed,
+        hand,
+        (&opts.page, opts.max_column_cells),
+        output,
+        capacity,
+    )
+}
+
+unsafe fn layout_page_ffi(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    hand: u32,
+    (opts, limit): (&PageOptionsV1, u32),
+    output: *mut crate::PenPoint,
+    capacity: usize,
+) -> isize {
+    if text.is_null() || len > 1024 {
         return -1;
     }
     let Ok(source) = std::str::from_utf8(std::slice::from_raw_parts(text, len)) else {
         return -1;
     };
-    let opts = &*options;
     let s = &opts.settings;
     let Some(hand) = FrenchHand::from_id(hand) else {
         return -1;
@@ -374,8 +451,7 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
     ) else {
         return -1;
     };
-    let flags = s.style.flags;
-    if flags & !0x303 != 0 {
+    let Some((style, marks)) = s.style.decode() else {
         return -1;
     };
     let flow = match opts.flow {
@@ -386,20 +462,15 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
         4 => Flow::VerticalLr,
         _ => return -1,
     };
-    let style = FrenchStyle {
-        ornate_capitals: crate::OrnateCapitals::from_id((flags >> 8) & 3).unwrap(),
-        capital_context: Default::default(),
-        lift_before_rounds: flags & 1 != 0,
-        defer_marks: flags & 2 == 0,
-        o_exit: s.style.o_exit,
-    };
     let settings = PageOptions {
         flow,
         pen: s.style.pen,
         hand,
         style,
+        marks,
         writer,
         line_pitch: opts.line_pitch,
+        max_column_cells: (limit != 0).then_some(limit),
     };
     match layout_page(source, seed, &settings) {
         Ok(ink) => crate::write_points(&ink.points, output, capacity),

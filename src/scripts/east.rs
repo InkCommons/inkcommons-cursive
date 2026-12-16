@@ -1,13 +1,21 @@
-//! Upright cells. Move the origin between cells, never rotate the pen path.
+//! East Asian cells on a 20 by 20 grid, with the horizontal baseline at row 16.
 use super::strokes::draw;
 use crate::{handwriting::Pen, Gesture, LayoutError};
 pub(super) const PITCH: f64 = 1.42;
 
 pub(super) fn is_cell(c: char) -> bool {
-    matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'가'..='힣')
+    matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'가'..='힣'|'（'|'）')
 }
 
 pub(super) fn cell(c: char, index: u32) -> Result<Gesture, LayoutError> {
+    draw_cell(c, index, false)
+}
+
+pub(super) fn vertical_cell(c: char, index: u32) -> Result<Gesture, LayoutError> {
+    draw_cell(c, index, true)
+}
+
+fn draw_cell(c: char, index: u32, vertical: bool) -> Result<Gesture, LayoutError> {
     let mut pen = Pen::default();
     let mut part = |data, x: f64, y: f64, w: f64, h: f64| {
         draw(
@@ -20,6 +28,8 @@ pub(super) fn cell(c: char, index: u32) -> Result<Gesture, LayoutError> {
     };
     if ('가'..='힣').contains(&c) {
         hangul(c, &mut part);
+    } else if matches!(c, 'ぁ'..='ゖ' | 'ァ'..='ヺ') {
+        super::kana::draw(c, vertical, &mut part)?;
     } else {
         let path=match c{
             '一'=>"1 10 q 10 10 19 9",
@@ -41,31 +51,41 @@ pub(super) fn cell(c: char, index: u32) -> Result<Gesture, LayoutError> {
             '你'=>"6 1 q 4 7 1 10;4 6 4 19;11 1 q 10 5 7 8;10 5 19 4 17 8;13 7 13 18 10 17;10 10 7 15;16 10 19 15",
             '好'=>"6 1 2 12 9 17;8 5 q 8 16 1 19;1 8 10 7;10 3 18 2 14 8;14 8 q 17 22 11 17;9 10 19 9",
             '字'=>"9 1 11 3;3 4 2 8;3 5 18 4 16 7;6 8 14 7 10 11;10 11 q 13 22 7 17;2 13 18 12",
-            'こ'=>"5 5 q 11 4 15 5 12 7;4 12 q 1 18 17 16",
-            'ん'=>"11 2 q 6 10 2 18 c 7 8 10 10 10 15 q 11 21 18 12",
-            'に'=>"4 3 q 1 13 4 18 6 13;9 6 16 5;8 12 q 8 17 18 15",
-            'ち'=>"3 7 q 9 7 16 5;9 1 6 12 c 17 4 23 16 7 19",
-            'は'=>"4 2 q 1 12 4 18 6 13;8 7 q 14 7 18 6;14 2 15 14 c 15 21 4 17 9 14 q 13 12 18 16",
-            'の'=>"10 5 c 8 19 1 19 2 11 c 4 0 19 1 18 11 q 17 16 11 18",
-            'し'=>"6 2 c 7 8 0 27 18 13",
-            'い'=>"3 4 q 3 22 8 13;13 5 q 17 7 18 13",
-            'く'=>"14 2 5 10 14 19",
-            'う'=>"7 1 13 3;3 9 c 16 1 20 12 9 19",
-            'へ'=>"1 11 7 5 q 13 12 19 14",
-            'り'=>"5 3 q 4 7 5 11;14 2 q 16 14 8 18",
-            'か'=>"2 9 c 11 5 14 4 9 18 6 16;9 1 q 7 10 2 18;14 5 q 18 7 19 12",
             '。'=>"5 15 c 1 15 1 19 5 19 c 8 19 8 15 5 15",
             '、'=>"2 14 q 5 15 6 18",
+            '…' if vertical => "10 3 10 4;10 9 10 10;10 15 10 16",
+            '・'=>"10 9 10 11",
+            'ー'=>"2 10 q 8 11 18 10",
+            '「'=>"17 2 10 2 10 17",
+            '」'=>"10 3 10 18 3 18",
+            '『'=>"18 1 9 1 9 18;18 4 12 4 12 18",
+            '』'=>"8 2 8 16 2 16;11 2 11 19 2 19",
+            '（'=>"14 1 q 4 10 14 19",
+            '）'=>"6 1 q 16 10 6 19",
             _=>return Err(LayoutError::UnsupportedCharacter(c)),
         };
-        part(path, 0., 0., 20., 20.);
+        if vertical && matches!(c, '、' | '。') {
+            part(path, 11., -12., 20., 20.);
+        } else {
+            part(path, 0., 0., 20., 20.);
+        }
     }
-    Ok(Gesture { points: pen.points })
+    if vertical && unicode_vo::char_orientation(c) == unicode_vo::Orientation::TransformedOrRotated
+    {
+        // Clockwise around grid point (10, 10), with y increasing downwards.
+        for p in &mut pen.points {
+            (p.x, p.y) = (4. * 0.066 - p.y, p.x - 16. * 0.066);
+        }
+    }
+    Ok(Gesture {
+        points: pen.points,
+        ..Default::default()
+    })
 }
 
 // Unicode §3.12. Decompose a modern syllable into leading consonant,
 // vowel and optional ending. Coordinates below are local to each part.
-type Part<'a> = dyn FnMut(&'static str, f64, f64, f64, f64) + 'a;
+pub(super) type Part<'a> = dyn FnMut(&'static str, f64, f64, f64, f64) + 'a;
 const ONSET: [&str; 19] = [
     "g", "gg", "n", "d", "dd", "r", "m", "b", "bb", "s", "ss", "o", "j", "jj", "c", "k", "t", "p",
     "h",
