@@ -53,6 +53,9 @@ fn study_samples() {
         "¡España! ¿Hola?",
         "Straße",
         "مرحبا، ١٢٣؟",
+        "नमस्ते",
+        "বাংলা",
+        "தமிழ்",
     ] {
         let g = render(s, Flow::Auto);
         assert_eq!(g.points, layout_text(s, 7).unwrap());
@@ -60,9 +63,7 @@ fn study_samples() {
     for s in [
         "გამარჯობა",
         "ሰላም",
-        "नमस्ते",
-        "বাংলা",
-        "தமிழ்",
+        "ਪੰਜਾਬੀ",
         "ဓမ္မ",
         "ܫܠܡܐ",
         "ᠮᠣᠩᠭᠣᠯ",

@@ -3,6 +3,7 @@
 mod alphabet;
 mod arabic;
 mod east;
+mod indic;
 mod kana;
 mod strokes;
 mod vertical;
@@ -98,6 +99,18 @@ fn units(line: &str, flow: Flow, offset: u32) -> Result<(Vec<Unit>, bool), Layou
     let mut units = Vec::new();
     for (pos, g) in line.grapheme_indices(true) {
         let level = levels[pos];
+        // Brahmic clusters are shaped per scalar by their own module.
+        if g.chars().next().is_some_and(indic::letter) {
+            // Decompose each source scalar on its own so that excluded
+            // precomposed letters (U+0958) keep their source index.
+            for source in g.chars() {
+                for c in std::iter::once(source).nfc() {
+                    units.push(Unit { c, at, level });
+                }
+                at += 1;
+            }
+            continue;
+        }
         let mut chars = g.nfc();
         let mut c = chars.next().unwrap();
         if level.is_rtl() {
@@ -200,6 +213,11 @@ fn horizontal(
                 i += 1;
             }
             arabic::word(&units[start..i])?
+        } else if indic::letter(c) {
+            while i < units.len() && units[i].level == level && indic::continues(c, units[i].c) {
+                i += 1;
+            }
+            indic::word(&units[start..i])?
         } else if let Some((g, marks)) = alphabet::form(c) {
             let mut pen = Pen::default();
             let scale = 0.057;
