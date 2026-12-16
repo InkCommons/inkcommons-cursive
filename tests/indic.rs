@@ -203,3 +203,27 @@ fn tamil_vowel_forms_keep_the_signs_ink() {
         assert!((span(&kku, index) - span(single, letter)).abs() < 0.04);
     }
 }
+
+#[test]
+fn devanagari_central_stems_and_side_vowels() {
+    // Count body strokes before the second letter, excluding the delayed headline.
+    let strokes = |text| {
+        render(text)
+            .points
+            .iter()
+            .take_while(|p| p.letter == 0)
+            .filter(|p| p.pen_down == 0)
+            .count()
+    };
+    for (full, half) in [("कय", "क्य"), ("फल", "फ्ल")] {
+        assert_eq!(strokes(full), strokes(half));
+        let difference = width(&render(full)) - width(&render(half));
+        assert!(difference > 0.1 && difference < 0.25);
+    }
+    assert_eq!(strokes("सत"), strokes("स्त") + 1);
+    for text in ["रु", "रू"] {
+        let g = render(text);
+        assert!(mean(&g, &ink(&g, 1), |p| p.y) < 0.);
+        assert!(width(&g) > width(&render("र")));
+    }
+}

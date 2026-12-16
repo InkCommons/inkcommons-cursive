@@ -15,8 +15,8 @@ const GAP: f64 = 0.7;
 const ZWNJ: char = '\u{200c}';
 const ZWJ: char = '\u{200d}';
 
-/// Body of an independent letter. `stem` is the x of the right vertical
-/// stroke when the letter has one. Half forms drop it.
+/// Body of an independent letter. `stem` is the x of the vertical
+/// stroke when the letter has one. Half forms drop a rightmost stem.
 #[derive(Clone, Copy)]
 pub(super) struct Glyph {
     pub w: f64,
@@ -318,7 +318,12 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
                 .or_else(|| (s.glyph)(c))
                 .ok_or(unsupported(c))?;
             let half = !live && s.half_forms && glyph.stem.is_some();
-            draw_base(&mut ink, &glyph, at, x, !half);
+            // Overlap the two-unit right bearing and one unit of the
+            // next body. Only drop a stem in that margin: ka and pha
+            // have central stems with a curve continuing to the right.
+            let half_width = glyph.w - 3.;
+            let keep_stem = !half || glyph.stem.is_some_and(|s| s < half_width);
+            draw_base(&mut ink, &glyph, at, x, keep_stem);
             let b = Base { x, glyph };
             if let Some(n) = nukta {
                 place(&mut ink, s.nukta, n, b.anchor(), b.centre());
@@ -327,7 +332,7 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
                 place(&mut ink, s.virama, viramas[j], b.anchor(), b.centre());
             }
             x += if half {
-                glyph.stem.unwrap() - 1.
+                half_width
             } else if live {
                 glyph.w
             } else {
