@@ -3,7 +3,7 @@ import argparse
 from math import ceil
 from pathlib import Path
 from PIL import ImageOps
-from inkcommons_cursive import HANDS, CursiveOptions, FrenchStyle, hand_pen, layout_text
+from inkcommons_cursive import HANDS, CursiveOptions, FrenchStyle, Writer, hand_pen, layout_text
 from inkcommons_cursive.render import masks
 
 
@@ -18,6 +18,11 @@ def main():
     parser.add_argument('--o-exit', type=float, default=FrenchStyle.o_exit)
     parser.add_argument('--lift-before-rounds', action='store_true')
     parser.add_argument('--immediate-marks', action='store_true')
+    parser.add_argument('--handedness', choices=['right', 'left'], default='right')
+    parser.add_argument('--position', choices=['below', 'beside', 'above'], default='below')
+    parser.add_argument('--crossbar', choices=['auto', 'ltr', 'rtl'], default='auto')
+    parser.add_argument('--paper-rotation', type=float, default=0)
+    parser.add_argument('--pen-angle', type=float, default=0)
     parser.add_argument('--still', action='store_true', help='Only save the PNG')
     args = parser.parse_args()
     options = hand_pen(args.hand)
@@ -25,7 +30,8 @@ def main():
         if getattr(args, name) is not None:
             setattr(options, name, getattr(args, name))
     style = FrenchStyle(args.o_exit, args.lift_before_rounds, not args.immediate_marks)
-    points = layout_text(args.text, args.seed, options, style=style, hand=args.hand)
+    writer = Writer(args.handedness, args.position, args.crossbar, args.paper_rotation, args.pen_angle)
+    points = layout_text(args.text, args.seed, options, style=style, hand=args.hand, writer=writer)
     end = points[-1].time_ms
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # Bound the number of frames for long text or slow playback.

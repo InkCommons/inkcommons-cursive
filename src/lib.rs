@@ -5,10 +5,12 @@ mod handwriting;
 pub use hands::FrenchHand;
 mod letters;
 mod symbols;
+mod writer;
+pub use writer::{Crossbar, HandPosition, Handedness, Writer};
 
 pub use handwriting::{
-    layout_french, layout_french_hand, layout_text, layout_text_with_options, CursiveOptions,
-    FrenchStyle, LayoutError, PenPoint,
+    layout_french, layout_french_hand, layout_french_writer, layout_text, layout_text_with_options,
+    CursiveOptions, FrenchStyle, LayoutError, PenPoint,
 };
 
 use std::collections::{BTreeMap, HashSet};
@@ -203,7 +205,11 @@ pub unsafe extern "C" fn inkcommons_layout_text(
         len,
         seed,
         &CursiveOptions::default(),
-        (&FrenchStyle::default(), FrenchHand::Connected),
+        (
+            &FrenchStyle::default(),
+            FrenchHand::Connected,
+            Writer::default(),
+        ),
         output,
         capacity,
     )
@@ -233,7 +239,11 @@ pub unsafe extern "C" fn inkcommons_layout_text_with_options(
         len,
         seed,
         &*options,
-        (&FrenchStyle::default(), FrenchHand::Connected),
+        (
+            &FrenchStyle::default(),
+            FrenchHand::Connected,
+            Writer::default(),
+        ),
         output,
         capacity,
     )
@@ -271,7 +281,7 @@ pub unsafe extern "C" fn inkcommons_layout_french_v1(
         len,
         seed,
         &*options,
-        FrenchHand::Connected,
+        (FrenchHand::Connected, Writer::default()),
         output,
         capacity,
     )
@@ -314,7 +324,66 @@ pub unsafe extern "C" fn inkcommons_layout_french_v2(
     if options.is_null() || options_size != std::mem::size_of::<FrenchOptionsV1>() {
         return -1;
     }
-    layout_hand_ffi(text, len, seed, &*options, hand, output, capacity)
+    layout_hand_ffi(
+        text,
+        len,
+        seed,
+        &*options,
+        (hand, Writer::default()),
+        output,
+        capacity,
+    )
+}
+
+/// Version 3 keeps the previous flags and adds explicit writer parameters.
+#[repr(C)]
+pub struct FrenchOptionsV3 {
+    pub style: FrenchOptionsV1,
+    pub handedness: u32,
+    pub position: u32,
+    pub crossbar: u32,
+    pub paper_rotation: f64,
+    pub pen_angle: f64,
+}
+
+/// # Safety
+/// Same buffer contract as v2, with a fully initialized FrenchOptionsV3.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_layout_french_v3(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    hand: u32,
+    options: *const FrenchOptionsV3,
+    options_size: usize,
+    output: *mut PenPoint,
+    capacity: usize,
+) -> isize {
+    let Some(hand) = FrenchHand::from_id(hand) else {
+        return -1;
+    };
+    if options.is_null() || options_size != std::mem::size_of::<FrenchOptionsV3>() {
+        return -1;
+    }
+    let options = &*options;
+    let Some(writer) = Writer::from_ids(
+        options.handedness,
+        options.position,
+        options.crossbar,
+        options.paper_rotation,
+        options.pen_angle,
+    ) else {
+        return -1;
+    };
+    layout_hand_ffi(
+        text,
+        len,
+        seed,
+        &options.style,
+        (hand, writer),
+        output,
+        capacity,
+    )
 }
 
 unsafe fn layout_hand_ffi(
@@ -322,7 +391,7 @@ unsafe fn layout_hand_ffi(
     len: usize,
     seed: u64,
     options: &FrenchOptionsV1,
-    hand: FrenchHand,
+    (hand, writer): (FrenchHand, Writer),
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
@@ -339,7 +408,7 @@ unsafe fn layout_hand_ffi(
         len,
         seed,
         &options.pen,
-        (&style, hand),
+        (&style, hand, writer),
         output,
         capacity,
     )
@@ -350,7 +419,7 @@ unsafe fn layout_text_ffi(
     len: usize,
     seed: u64,
     options: &CursiveOptions,
-    (style, hand): (&FrenchStyle, FrenchHand),
+    (style, hand, writer): (&FrenchStyle, FrenchHand, Writer),
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
@@ -361,7 +430,7 @@ unsafe fn layout_text_ffi(
         Ok(value) => value,
         Err(_) => return -1,
     };
-    let result = match layout_french_hand(source, seed, options, style, hand) {
+    let result = match layout_french_writer(source, seed, options, style, hand, &writer) {
         Ok(value) => value,
         Err(LayoutError::InvalidOptions) => return -1,
         Err(_) => return -2,

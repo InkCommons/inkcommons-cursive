@@ -1,6 +1,6 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
 use crate::letters::{self, Cubic, Point};
-use crate::FrenchHand;
+use crate::{FrenchHand, Writer};
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
 /// `pen_down == 0` is an explicit pen lift; pressure and timing are synthetic.
@@ -177,7 +177,9 @@ fn distance(a: Point, b: Point) -> f64 {
 // Integrate motion in writing coordinates before the optional display shear.
 // Over a short arc, compare incoming/outgoing directions. Slow down in tight
 // bends and taper at lifts. Filtering is by distance, independent of knot count.
-fn dynamics(points: &mut [PenPoint], options: &CursiveOptions, hand: FrenchHand) {
+fn dynamics(points: &mut [PenPoint], options: &CursiveOptions, hand: FrenchHand, writer: Writer) {
+    // Resolve the tangent in the nib frame before evaluating the style's pressure law.
+    let (sin, cos) = (-writer.nib_rotation()).to_radians().sin_cos();
     let mut time = 0.;
     let mut previous = None;
     for stroke in points.chunk_by_mut(|_, b| b.pen_down != 0) {
@@ -214,7 +216,10 @@ fn dynamics(points: &mut [PenPoint], options: &CursiveOptions, hand: FrenchHand)
                 time += (ds * (192. + 183. * bend.sqrt() + 110. * (1. - taper))).max(0.001);
             }
             let direction = unit(a, c);
-            let weight = hand.weight(direction);
+            let weight = hand.weight((
+                cos * direction.0 - sin * direction.1,
+                sin * direction.0 + cos * direction.1,
+            ));
             load += (weight - load) * (1. - (-ds / 0.027).exp());
             let pressure = if length < 0.05 {
                 0.73
@@ -248,7 +253,19 @@ pub fn layout_french_hand(
     style: &FrenchStyle,
     hand: FrenchHand,
 ) -> Result<Vec<PenPoint>, LayoutError> {
-    if !options.valid() || !(0.40..=1.0).contains(&style.o_exit) {
+    layout_french_writer(text, seed, options, style, hand, &Writer::default())
+}
+
+/// Generate the same letter forms with an explicit writer and pen setup.
+pub fn layout_french_writer(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    hand: FrenchHand,
+    writer: &Writer,
+) -> Result<Vec<PenPoint>, LayoutError> {
+    if !writer.valid() || !options.valid() || !(0.40..=1.0).contains(&style.o_exit) {
         return Err(LayoutError::InvalidOptions);
     }
     if text.trim().is_empty() {
@@ -317,7 +334,7 @@ pub fn layout_french_hand(
             && !ch.is_uppercase()
             && !(style.lift_before_rounds && letters::round(ch));
         let high = joined && prev.is_some_and(letters::high);
-        let glyph = letters::glyph(
+        let mut glyph = letters::glyph(
             hand,
             ch,
             joined,
@@ -380,6 +397,13 @@ pub fn layout_french_hand(
         if matches!(ch, 'q' | 'X') {
             cursor += if ch == 'X' { BODY * 2.0 } else { 0.12 };
         }
+        // A t bar is a separate stroke. Reverse only its anchors, before the
+        // normal mark scheduler computes pen lifts, pressure and timing.
+        if ch == 't' && writer.reverse_t() {
+            for (start, end) in &mut glyph.marks {
+                std::mem::swap(start, end);
+            }
+        }
         pending.extend(
             glyph
                 .marks
@@ -398,7 +422,7 @@ pub fn layout_french_hand(
         }
         prev = (!boundary).then_some(ch);
     }
-    dynamics(&mut pen.points, options, hand);
+    dynamics(&mut pen.points, options, hand, *writer);
     Ok(pen.points)
 }
 #[cfg(test)]

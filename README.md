@@ -89,3 +89,34 @@ The default slant was previously 0. Use the same seed and model revision for rep
 | `defer_marks` | true | `--immediate-marks` adds each dot, crossbar, accent or cedilla immediately and resumes at the previous exit |
 
 See the [French school study](docs/french-school-study.md), [references](docs/french-cursive-references.md) and [profile design](docs/writing-profiles.md). The separate `trace_mask` / `trace_skeleton` functions compute an illustrative traversal of a raster skeleton. Text generation does not use this traversal.
+
+## Right- and left-handed gestures
+
+Choose a writer independently of the five historical styles. The default keeps the original stroke order. The left-handed example crosses a lowercase **t** from right to left. Either writer can use either direction. Capital letters, accents, slant and the left-to-right progression of the word stay unchanged.
+
+```python
+from inkcommons_cursive import layout_text, Writer
+
+writer = Writer(handedness="left", position="below", crossbar="rtl",
+                paper_rotation=15, pen_angle=5)
+points = layout_text("Cette petite lettre", hand="anglaise", writer=writer)
+```
+
+```sh
+python3 examples/preview.py 'Cette petite lettre' --handedness left --position below \
+  --paper-rotation 15 --pen-angle 5 --crossbar rtl --output /tmp/left
+```
+
+Rust callers can pass a `Writer` to `layout_french_writer`. Rebuild the library for Python's optional `writer` argument, which uses the v3 ABI. Calls without this argument still use v2.
+
+| Setting | Values | How it affects the simulation |
+| --- | --- | --- |
+| `handedness` | `right`, `left` | Side of the animated grip and automatic t-bar direction |
+| `position` | `below`, `beside`, `above` | Grip relative to the line and directional ink weight |
+| `crossbar` | `auto`, `ltr`, `rtl` | The automatic examples use rightward and leftward t bars respectively |
+| `paper_rotation` | −90° to 90° | Clockwise paper rotation on the desk |
+| `pen_angle` | −180° to 180° | Additional clockwise pen rotation relative to the posture |
+
+The view follows the paper. Rotating both pen and paper equally leaves the stroke unchanged. Moving the grip from below the line to beside or above it rotates the pressure model by 45° or 90° in opposite directions for the two hands. These angles are illustrative design choices. Reversing the bar changes the pen travel between strokes, so a replay can have a slightly different duration. The model makes no assumption that one hand writes faster or presses harder.
+
+The examples illustrate the range of stroke directions discussed in [Šunjić et al. (2024)](https://pubmed.ncbi.nlm.nih.gov/39049773/) and [the study of writing posture](https://pubmed.ncbi.nlm.nih.gov/15513226/). They cannot identify a writer's dominant hand.

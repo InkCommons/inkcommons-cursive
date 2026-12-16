@@ -64,9 +64,25 @@ class FrenchStyle:
     defer_marks: bool = True
 
 
+@dataclass(frozen=True)
+class Writer:
+    """Optional writing gesture, independent of the selected calligraphic style."""
+    handedness: str = 'right'
+    position: str = 'below'
+    crossbar: str = 'auto'
+    paper_rotation: float = 0.0
+    pen_angle: float = 0.0
+
+
 class _FrenchOptionsV1(ctypes.Structure):
     _fields_ = [('pen', CursiveOptions), ('o_exit', ctypes.c_double),
                 ('flags', ctypes.c_uint32)]
+
+
+class _FrenchOptionsV3(ctypes.Structure):
+    _fields_ = [('style', _FrenchOptionsV1), ('handedness', ctypes.c_uint32),
+                ('position', ctypes.c_uint32), ('crossbar', ctypes.c_uint32),
+                ('paper_rotation', ctypes.c_double), ('pen_angle', ctypes.c_double)]
 
 
 # IDs match the public Rust FrenchHand enum.
@@ -88,7 +104,8 @@ def hand_pen(hand: str) -> CursiveOptions:
 
 
 def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
-                *, style: FrenchStyle = FrenchStyle(), hand: str = 'connected') -> list[PenPoint]:
+                *, style: FrenchStyle = FrenchStyle(), hand: str = 'connected',
+                writer: Writer | None = None) -> list[PenPoint]:
     """Experimental French-inspired trajectories; unsupported letters raise ValueError."""
     raw = text.encode('utf-8')
     if hand not in HANDS:
@@ -102,9 +119,19 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
         raise TypeError('style must be FrenchStyle')
     flags = int(style.lift_before_rounds) | (int(not style.defer_marks) << 1)
     settings = _FrenchOptionsV1(options, style.o_exit, flags)
-    fn = _library().inkcommons_layout_french_v2
+    if writer is None:
+        fn = _library().inkcommons_layout_french_v2
+    else:
+        if not isinstance(writer, Writer):
+            raise TypeError('writer must be a Writer')
+        settings = _FrenchOptionsV3(
+            settings, ('right', 'left').index(writer.handedness),
+            ('below', 'beside', 'above').index(writer.position),
+            ('auto', 'ltr', 'rtl').index(writer.crossbar),
+            writer.paper_rotation, writer.pen_angle)
+        fn = _library().inkcommons_layout_french_v3
     fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
-                   ctypes.c_uint32, ctypes.POINTER(_FrenchOptionsV1), ctypes.c_size_t,
+                   ctypes.c_uint32, ctypes.POINTER(type(settings)), ctypes.c_size_t,
                    ctypes.POINTER(PenPoint), ctypes.c_size_t]
     fn.restype = ctypes.c_ssize_t
     args = (raw, len(raw), seed, _HAND_IDS[hand], ctypes.byref(settings), ctypes.sizeof(settings))
