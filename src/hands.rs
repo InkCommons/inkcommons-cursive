@@ -10,10 +10,13 @@ pub enum FrenchHand {
     Anglaise = 2,
     Ronde = 3,
     Manuscript = 4,
+    /// Approximation informed by Éduscol 2020, Dumont and Marelle.
     Ecole = 5,
     Anglaise1900 = 6,
     Traditionnelle = 7,
+    /// Approximation of DGESCO 2013 Écriture A.
     Eduscol2013A = 8,
+    /// Approximation of DGESCO 2013 Écriture B.
     Eduscol2013B = 9,
 }
 

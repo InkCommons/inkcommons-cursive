@@ -254,3 +254,56 @@ fn round_lift_respects_the_custom_entry_and_depth() {
         .any(|p| (p.x - path[i - 1].x).hypot(p.y - path[i - 1].y) < 0.015));
     close(path.iter().map(|p| p.y).fold(0., f64::max), BODY * 0.25);
 }
+
+#[test]
+fn model_a_ruling_and_stroke_order() {
+    let path = draw(A, "InkCommons");
+    let lifts: Vec<_> = path.iter().filter(|p| p.pen_down == 0).collect();
+    assert_eq!(
+        lifts.iter().map(|p| p.letter).collect::<Vec<_>>(),
+        [0, 0, 0, 1, 3, 4, 7]
+    );
+    close(lifts[0].y, -2.25 * BODY);
+    close(lifts[1].y, 0.);
+    close(lifts[2].y, -2.25 * BODY);
+    for (index, ch) in "InkCommons".chars().enumerate() {
+        let points = path.iter().filter(|p| p.letter == index as u32);
+        let top = points.clone().map(|p| -p.y / BODY).fold(0., f64::max);
+        let bottom = points.map(|p| -p.y / BODY).fold(3., f64::min);
+        if ch != 'C' {
+            close(top, if matches!(ch, 'I' | 'k') { 2.25 } else { 1. });
+            close(bottom, 0.);
+        } else {
+            // The common print C has a slight optical overshoot.
+            assert!((top - 2.25).abs() < 0.06 && bottom.abs() < 0.06);
+        }
+    }
+}
+
+#[test]
+fn model_a_hook_flows_into_a_short_attack() {
+    for pair in ["om", "on", "ôm", "mm"] {
+        let path = draw(A, pair);
+        let join = path.iter().position(|p| p.letter == 1).unwrap() - 1;
+        let entry = &path[join..];
+        close(entry[0].y, -0.5 * BODY);
+        let peak = entry
+            .iter()
+            .position(|p| (p.y + BODY).abs() < 1e-8)
+            .unwrap();
+        assert!((entry[peak].x - entry[0].x) < 0.25 * BODY);
+        assert!(entry[..=peak]
+            .windows(2)
+            .all(|p| p[1].pen_down == 1 && p[1].y < p[0].y));
+        if !pair.starts_with('m') {
+            let start = path[..join]
+                .iter()
+                .rposition(|p| (p.y + BODY).abs() < 1e-8)
+                .unwrap();
+            let hook = &path[start..=join];
+            let lowest = hook.iter().map(|p| -p.y / BODY).fold(1., f64::min);
+            assert!((0.3..0.45).contains(&lowest));
+            assert!(hook.windows(2).all(|p| p[0].x <= p[1].x));
+        }
+    }
+}

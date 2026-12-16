@@ -600,13 +600,24 @@ pub(crate) fn plan_latin(
                 }
             }
         }
+        // Fit detached print capitals to the same ruling as the upper loops.
+        let mut scale = 1.;
+        if let Some(model) = school.filter(|s| plain && s.print_capitals && s.mid_height_joins) {
+            if letters::base(ch) == 'I' {
+                // Stem, baseline bar, top bar (model A, plate 21).
+                glyph.extra.reverse();
+            }
+            if let Some(ruling) = model.proportions {
+                scale = ruling.upper_height / 2.52;
+            }
+        }
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;
         let frame = Frame {
             origin: cursor,
             baseline,
-            width: 1. + noise() * 0.091,
-            height: 1. + noise() * 0.098,
+            width: scale * (1. + noise() * 0.091),
+            height: scale * (1. + noise() * 0.098),
             lean,
             bow: noise() * 0.025,
         };
@@ -652,6 +663,12 @@ pub(crate) fn plan_latin(
             cursor = frame.map((width, 0.)).0;
         } else if detached_exit {
             cursor += if ch == 'X' { BODY * 2.0 } else { 0.12 };
+        }
+        if ch.is_lowercase()
+            && next.is_some_and(char::is_uppercase)
+            && school.is_some_and(|s| s.print_capitals && s.mid_height_joins)
+        {
+            cursor += 0.16 * BODY;
         }
         // A t bar is a separate stroke. Reverse only its anchors, before the
         // normal mark scheduler computes pen lifts, pressure and timing.

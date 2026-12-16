@@ -33,3 +33,16 @@ class SchoolTest(unittest.TestCase):
         for hand, joined in [(a, True), ('eduscol-2013-b', False)]:
             path = layout_text('jeu', hand=hand)
             self.assertEqual(next(p.pen_down for p in path if p.letter == 1), joined)
+
+    def test_model_a_regular_by_default_with_optional_variation(self):
+        hand = 'eduscol-2013-a'
+        pen = hand_pen(hand)
+        self.assertEqual(pen.variation, 0)
+
+        def points(seed):
+            return [(p.x, p.y) for p in layout_text('InkCommons', hand=hand,
+                                                   options=pen, seed=seed)]
+
+        self.assertEqual(points(1), points(2))
+        pen.variation = 0.3
+        self.assertNotEqual(points(1), points(2))

@@ -8,7 +8,7 @@ The default stays `connected`. It favors a flowing title. Choose `ecole` to stud
 
 The DGESCO guide [*Modèles d’écriture scolaire* (2013), model A, pp. 14–23](https://eduscol.education.fr/document/15805/download#page=14) describes simplified details, upper starts for rounds and visual joins halfway up the lowercase body (pp. 17–18). [Model B, pp. 24–32](https://eduscol.education.fr/document/15805/download#page=24) describes contextual ligatures on pp. 27–28. In `ecole`, the entry adapts to the preceding exit. Compare the low approach in `re` with the high approach in `be`.
 
-For gesture and timing we follow [Éduscol, *Le geste d’écriture – Principes et points de vigilance* (July 2020), p. 3](https://eduscol.education.fr/document/13807/download#page=3).
+École approximates selected gestures and the timing of marks described in [Éduscol, *Le geste d’écriture – Principes et points de vigilance* (July 2020), p. 3](https://eduscol.education.fr/document/13807/download#page=3).
 
 - **Lifts.** Before a, c, d, g, o and q the preceding stroke reaches toward the next bowl. The pen restarts near the upper right and moves left without a lead-in. The engine treats œ and æ as rounds too. The two arcs of x start with a lift each. The q retraces its stem to continue into u.
 - **Marks.** In `équipe` the pen finishes the final e before adding the accent and the dot. The default `word` timing also applies to t bars and cedillas. Explicit mark schedules and immediate marks remain available.

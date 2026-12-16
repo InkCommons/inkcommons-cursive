@@ -35,6 +35,10 @@ impl Glyph {
     fn mid_height_exit(&mut self) {
         let (x, y) = self.end();
         let delta = 0.5 - y;
+        // Some strokes already end on the join with a rising tangent.
+        if delta == 0. {
+            return;
+        }
         if delta < 0. {
             // Let a high exit settle into a horizontal join.
             self.final_path().push(Cubic(
@@ -148,6 +152,18 @@ pub(crate) fn glyph(
         }
         c(0.06, 1.0, 0.06, 0., 0.73, 0.);
         c(1.40, 0., 1.40, 1., 0.73, 1.);
+    } else if mid && letter == 'o' {
+        // Model A, plate 22. Retrace the approach, close the oval
+        // counterclockwise, then descend into the short hook below.
+        if approach {
+            c(0.10, 0.76, 0.25, 1., 0.55, 1.);
+        } else {
+            start = (0.55, 1.);
+        }
+        c(0.29, 1., 0.20, 0.76, 0.20, 0.47);
+        c(0.20, 0.16, 0.32, 0., 0.53, 0.);
+        c(0.76, 0., 0.88, 0.25, 0.88, 0.56);
+        c(0.88, 0.85, 0.77, 1., 0.55, 1.);
     } else if round(ch) {
         if !approach {
             start = (0.98, 0.86);
@@ -195,6 +211,17 @@ pub(crate) fn glyph(
                     c(0.55, 1., 0.55, height, 0.55, height);
                 }
                 c(0.55, height * 0.7, 0.55, 0.60, 0.55, 0.26);
+            }
+            _ if mid && letter == 'k' => {
+                if direct {
+                    start = (0.31, 1.);
+                } else {
+                    c(0.09, 0.65, 0.19, 0.88, 0.31, 1.);
+                }
+                let rise = height - 1.;
+                c(0.80, 1. + 0.36 * rise, 0.84, height, 0.51, height);
+                c(0.31, height, 0.31, 1. + 0.72 * rise, 0.31, 1.);
+                c(0.31, 0.70, 0.31, 0.30, 0.31, 0.);
             }
             _ if ruling.is_some() || school.is_some_and(|s| s.broken_upper_loops) => {
                 let broken = letter != 'k' && school.is_some_and(|s| s.broken_upper_loops);
@@ -645,13 +672,37 @@ pub(crate) fn glyph(
                 }
             }
         }
+        'm' | 'n' | 'h' if mid => {
+            // The short attack and the shoulder are distinct movements.
+            // Keep the first stem vertical and give both arches the same span.
+            let mut x = if letter == 'h' { 0.55 } else { 0.17 };
+            if letter == 'h' {
+                c(x, 0.18, x, 0.09, x, 0.);
+            } else {
+                if direct {
+                    start = (x, 1.);
+                } else {
+                    c(0.06, 0.66, 0.12, 0.84, x, 1.);
+                }
+                c(x, 0.67, x, 0.33, x, 0.);
+            }
+            let arches = if letter == 'm' { 2 } else { 1 };
+            for i in 0..arches {
+                c(x, 0.46, x + 0.19, 1., x + 0.54, 1.);
+                x += 0.71;
+                c(x, 1., x, 0.82, x, 0.60);
+                if i + 1 < arches {
+                    c(x, 0.40, x, 0.20, x, 0.);
+                }
+            }
+            c(x, 0.22, x - 0.02, 0., x + 0.14, 0.);
+            c(x + 0.30, 0., x + 0.45, 0.27, x + 0.53, 0.50);
+        }
         'm' | 'n' | 'h' => {
             let mut x = if letter == 'h' { 0.55 } else { 0.49 };
             if letter != 'h' {
                 if direct {
                     start = (x, 0.98);
-                } else if mid {
-                    c(0.17, 0.76, x, 1.24, x, 0.69);
                 } else if from_high {
                     c(0.14, o_height + 0.03, x + 0.04, 1.18, x, 0.69);
                 } else {
@@ -703,6 +754,12 @@ pub(crate) fn glyph(
             c(0.99, 0.86, 0.84, 0.72, 0.69, 0.58);
             c(0.95, 0.18, 1.03, -0.19, 1.43, 0.12);
         }
+        'k' if mid => {
+            c(0.31, 0.54, 0.59, 1., 0.88, 1.);
+            c(1.22, 1., 1.16, 0.48, 0.31, 0.48);
+            c(0.50, 0.31, 0.66, 0., 0.89, 0.);
+            c(1.06, 0., 1.23, 0.27, 1.31, 0.50);
+        }
         'k' => {
             c(0.55, 0.13, 0.55, 0.04, 0.55, 0.);
             c(0.55, 0.54, 0.77, 1.02, 1.08, 1.00);
@@ -738,6 +795,11 @@ pub(crate) fn glyph(
             c(0.55, -0.84, 0.45, -2.16, 0.92, -1.49);
             c(1.21, -1.02, 0.92, -0.26, 0.55, 0.);
             c(0.71, -0.04, 0.89, -0.04, 1.09, 0.09);
+        }
+        'o' if mid => {
+            c(0.77, 1., 0.88, 0.85, 0.88, 0.56);
+            c(0.88, o_height * 0.52, 0.93, 0.39, 1., 0.39);
+            c(1.07, 0.39, 1.11, 0.43, 1.14, 0.50);
         }
         'o' if school.is_some() => {
             c(1.05, 0.78, 1.19, o_height + 0.02, 1.36, o_height);
@@ -959,6 +1021,26 @@ pub(crate) fn glyph(
             c(0.37, 1.14, 0.09, 0.79, 0.55, 0.53);
             c(1.07, 0.24, 0.78, -0.16, 0.21, 0.08);
             c(0.54, -0.06, 0.88, 0., 1.12, 0.19);
+        }
+        's' if mid && !eyelets && school.is_some_and(|s| s.s_form == SForm::DropFinalExit) => {
+            // The bowl closes on the incoming stroke itself.
+            let x = if !joined && entry == LeadIn::Baseline {
+                c(0.08, 0.16, 0.10, 0.33, 0.14, 0.50);
+                0.14
+            } else {
+                start = (0., 0.50);
+                0.
+            };
+            c(x + 0.14, 0.66, x + 0.23, 0.89, x + 0.29, 1.);
+            c(x + 0.29, 0.76, x + 0.59, 0.55, x + 0.59, 0.30);
+            c(x + 0.59, 0.10, x + 0.49, 0., x + 0.33, 0.);
+            c(x + 0.13, 0., x + 0.04, 0.27, x, 0.50);
+            if terminal {
+                advance = Some(x + 0.78);
+            } else {
+                c(x + 0.04, 0.27, x + 0.13, 0., x + 0.33, 0.);
+                c(x + 0.60, 0., x + 0.79, 0.24, x + 0.89, 0.50);
+            }
         }
         's' if school.is_some() => {
             let closed = school.is_some_and(|s| s.s_form != SForm::Open);

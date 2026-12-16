@@ -165,7 +165,7 @@ impl SchoolFeatures {
         };
         CursiveOptions {
             slant: self.slant,
-            variation: 0.32,
+            variation: if self.mid_height_joins { 0. } else { 0.32 },
             speed: 0.92,
             pressure_min,
             pressure_max,

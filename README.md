@@ -65,6 +65,8 @@ Open the generated file locally to edit samples and replay the paths. The page e
 
 Use `--hand` with `connected` (default), `everyday`, `anglaise`, `ronde`, `manuscript` or a [school model](docs/french-hands.md#school-models) such as `anglaise-1900`, `traditionnelle`, `eduscol-2013-a`, `eduscol-2013-b` or `ecole`. Rust callers can [customize individual traits](docs/french-hands.md#choose-and-customize) with `SchoolFeatures`. These [interpretations of different writing traditions](docs/french-hands.md) vary the letter paths, pen settings and directional ink weight. Use the same seed to compare them.
 
+Écriture A and B approximate the 2013 DGESCO models. École approximates selected gestures described by Éduscol in 2020. All three use original InkCommons paths. The source names indicate the references used, without implying official approval.
+
 Select [`ecole`](docs/french-school-study.md#ecole) with `hand="ecole"` in Python, `FrenchHand::Ecole` in Rust or hand ID 5 in the C functions that take a hand. This synthetic school hand lifts before round letters and x, uses open exits and waits until the end of each word for marks. The lift rule applies even with a custom pen or `lift_before_rounds=False`.
 
 ```sh
