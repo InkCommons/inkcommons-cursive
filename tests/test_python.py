@@ -14,3 +14,14 @@ class TraceTest(unittest.TestCase):
         np.testing.assert_array_equal(values, np.arange(values.size))
         with self.assertRaises(ValueError):
             trace_skeleton(np.zeros((3, 3), dtype=np.uint8))
+
+class LayoutTest(unittest.TestCase):
+    def test_high_o_join_and_reject_unsupported(self):
+        from inkcommons_cursive import layout_text
+        points = layout_text('om', 3)
+        last_o = max(i for i, point in enumerate(points) if point.letter == 0)
+        self.assertLess(points[last_o].y, -0.3)
+        self.assertEqual(points[last_o + 1].pen_down, 1)
+        self.assertLess(abs(points[last_o + 1].y - points[last_o].y), 0.08)
+        with self.assertRaises(ValueError):
+            layout_text('?')

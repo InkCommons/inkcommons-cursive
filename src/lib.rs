@@ -1,6 +1,11 @@
 //! Experimental, deterministic raster-to-stroke-order primitives.
 //! This does not infer a real writer's gestures or shape text into cursive.
 
+mod handwriting;
+mod letters;
+
+pub use handwriting::{layout_text, LayoutError, PenPoint};
+
 use std::collections::{BTreeMap, HashSet};
 
 const MAX_PIXELS: usize = 4_000_000;
@@ -171,6 +176,42 @@ pub unsafe extern "C" fn inkcommons_trace_mask(
         Err(TraceError::NoInk) => 2,
         Err(_) => 1,
     }
+}
+
+/// Return the required point count, or fill `output` when capacity is enough.
+/// Negative results indicate invalid UTF-8/arguments (-1), unsupported text (-2),
+/// or insufficient output capacity (-3).
+///
+/// # Safety
+/// `text` must point to `len` valid bytes. If `output` is non-null, it must
+/// point to `capacity` properly aligned, writable, non-overlapping PenPoints.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_layout_text(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    output: *mut PenPoint,
+    capacity: usize,
+) -> isize {
+    if text.is_null() || len > 1024 {
+        return -1;
+    }
+    let source = match std::str::from_utf8(std::slice::from_raw_parts(text, len)) {
+        Ok(value) => value,
+        Err(_) => return -1,
+    };
+    let result = match layout_text(source, seed) {
+        Ok(value) => value,
+        Err(_) => return -2,
+    };
+    if output.is_null() {
+        return result.len() as isize;
+    }
+    if capacity < result.len() {
+        return -3;
+    }
+    std::ptr::copy_nonoverlapping(result.as_ptr(), output, result.len());
+    result.len() as isize
 }
 
 #[cfg(test)]

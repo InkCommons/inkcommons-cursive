@@ -35,3 +35,26 @@ def trace_skeleton(mask: np.ndarray, band_width: int = 65) -> np.ndarray:
     if result != 0:
         raise ValueError('Invalid or oversized mask')
     return out
+
+
+class PenPoint(ctypes.Structure):
+    """One synthetic, ordered pen event in abstract writing coordinates."""
+    _fields_ = [('x', ctypes.c_double), ('y', ctypes.c_double),
+                ('pressure', ctypes.c_double), ('time_ms', ctypes.c_double),
+                ('letter', ctypes.c_uint32), ('pen_down', ctypes.c_uint8)]
+
+
+def layout_text(text: str, seed: int = 0) -> list[PenPoint]:
+    """Experimental French-inspired trajectories; unsupported letters raise ValueError."""
+    raw = text.encode('utf-8')
+    fn = _library().inkcommons_layout_text
+    fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
+                   ctypes.POINTER(PenPoint), ctypes.c_size_t]
+    fn.restype = ctypes.c_ssize_t
+    count = fn(raw, len(raw), seed, None, 0)
+    if count < 0:
+        raise ValueError('Empty, oversized or unsupported text')
+    output = (PenPoint * count)()
+    if fn(raw, len(raw), seed, output, count) != count:
+        raise RuntimeError('Could not generate cursive trajectories')
+    return list(output)
