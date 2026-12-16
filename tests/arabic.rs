@@ -25,6 +25,22 @@ fn joining_types_in_all_contexts() {
     for c in ('\u{621}'..='\u{64a}').chain("پچژگکیٹڈڑںےھہ".chars()) {
         let accepts = c != 'ء';
         let continues = accepts && !"آأؤإاةدذرزوڈڑژے".contains(c);
+        if continues && c != 'ـ' {
+            // Ask for each form without neighbouring ink. Compare the body
+            // alone so a source index change cannot masquerade as a new form.
+            let mut forms = Vec::new();
+            for (right, left) in [
+                ("", ""),
+                ("\u{200d}", ""),
+                ("", "\u{200d}"),
+                ("\u{200d}", "\u{200d}"),
+            ] {
+                let points = render(&format!("{right}{c}{left}"));
+                let body: Vec<_> = strokes(&points)[0].iter().map(|p| (p.x, p.y)).collect();
+                assert!(!forms.contains(&body), "duplicate form for {c}");
+                forms.push(body);
+            }
+        }
         for (prefix, suffix) in [("", ""), ("ب", ""), ("", "ب"), ("ب", "ب")] {
             let text = format!("{prefix}{c}{suffix}");
             let points = render(&text);
@@ -52,6 +68,8 @@ fn controls_request_forms_without_ink_or_extra_advance() {
     let xy = |p: &[PenPoint]| p.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>();
     assert_eq!(xy(&plain), xy(&with_joiner));
     assert_eq!(start(&with_joiner, 2).pen_down, 1);
+    assert_eq!(render("بَ\u{200d}ت"), render("ب\u{200d}َت"));
+    assert_eq!(render("بَ\u{200c}ت"), render("ب\u{200c}َت"));
     let broken = render("ب\u{200c}ب");
     assert_eq!(start(&broken, 2).pen_down, 0);
     assert!(broken.iter().all(|p| p.letter != 1));
@@ -141,4 +159,113 @@ fn persian_and_urdu_distinctions() {
         layout_page("ܫ", 0, &PageOptions::default()),
         Err(LayoutError::UnsupportedCharacter('ܫ'))
     );
+}
+
+fn above(upper: &[PenPoint], lower: &[PenPoint]) -> bool {
+    upper.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max)
+        < lower.iter().map(|p| p.y).fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn vowels_clear_the_body_and_its_dots() {
+    for mark in ('\u{64b}'..='\u{652}').chain(['\u{670}']) {
+        let below = matches!(mark, '\u{64d}' | '\u{650}');
+        // Check the dot on the same side as the vowel, a tall stem and a tail.
+        for base in [if below { 'ب' } else { 'ن' }, 'أ', 'ي'] {
+            let plain = render(&base.to_string());
+            let vocalized = render(&format!("{base}{mark}"));
+            assert_eq!(plain, vocalized[..plain.len()]);
+            let vowel = &vocalized[plain.len()..];
+            assert_eq!(vowel[0].pen_down, 0);
+            assert!(vowel.iter().all(|p| p.letter == 0));
+            assert!(if below {
+                above(&plain, vowel)
+            } else {
+                above(vowel, &plain)
+            });
+        }
+    }
+}
+
+#[test]
+fn connected_groups_finish_their_dots_then_vowels_before_the_next_body() {
+    let points = render("بَتِ\u{200c}نُ");
+    let ink = strokes(&points);
+    let ids: Vec<_> = ink.iter().map(|s| s[0].letter).collect();
+    // Joined body, beh dot, two teh dots, fatha, kasra, then noon.
+    assert_eq!(ids, [0, 0, 2, 2, 0, 2, 5, 5, 5]);
+    assert_eq!(start(ink[0], 2).pen_down, 1);
+    assert!(above(ink[4], ink[0]) && above(ink[0], ink[5]));
+    assert!(ink[4][0].x > ink[5][0].x);
+    assert!(points.iter().all(|p| matches!(p.letter, 0 | 2 | 5)));
+
+    let points = render("بِذَبُ");
+    let ink = strokes(&points);
+    assert_eq!(
+        ink.iter().map(|s| s[0].letter).collect::<Vec<_>>(),
+        [0, 0, 2, 0, 2, 4, 4, 4]
+    );
+    assert_eq!(start(ink[0], 2).pen_down, 1);
+}
+
+#[test]
+fn shadda_is_nearest_the_letter_in_either_canonical_order() {
+    let points = render("ت\u{651}\u{64e}");
+    assert_eq!(points, render("ت\u{64e}\u{651}"));
+    let ink = strokes(&points);
+    assert_eq!(ink.len(), 5);
+    assert!(above(ink[3], ink[2]) && above(ink[4], ink[3]));
+    let points = render("بِّ");
+    let ink = strokes(&points);
+    assert!(above(ink[2], ink[0]) && above(ink[1], ink[3]));
+    let points = render("لّٰ");
+    let ink = strokes(&points);
+    assert!(above(ink[2], ink[1]) && above(ink[1], ink[0]));
+}
+
+#[test]
+fn vocalized_lam_alef_preserves_both_anchors_and_original_indices() {
+    for alef in ['ا', 'أ', 'إ', 'آ'] {
+        let plain = render(&format!("بل{alef}"));
+        let points = render(&format!("بلَ{alef}ِ"));
+        let ink = strokes(&points);
+        assert_eq!(ink[0], strokes(&plain)[0]);
+        assert_eq!(start(ink[0], 1).pen_down, 1);
+        assert_eq!(ink[1][0].letter, 3);
+        let vowels = &ink[ink.len() - 2..];
+        assert_eq!(vowels[0][0].letter, 1);
+        assert_eq!(vowels[1][0].letter, 3);
+        assert!(vowels[0][0].x > vowels[1][0].x);
+        assert!(above(vowels[0], ink[0]) && above(ink[1], vowels[1]));
+        if alef != 'ا' {
+            assert_eq!(ink[3][0].letter, 3);
+        }
+    }
+    assert_eq!(render("لأَ"), render("لا\u{654}َ"));
+    let split = render("ل\u{200c}ا");
+    assert_ne!(start(&split, 2).y, start(&render("لا"), 1).y);
+    assert_eq!(start(&render("ل\u{200d}ا"), 2).pen_down, 1);
+}
+
+#[test]
+fn only_supported_arabic_clusters_are_accepted() {
+    for (s, bad) in [
+        ("\u{64e}ب", '\u{64e}'),
+        ("ب\u{656}", '\u{656}'),
+        ("A\u{64e}", '\u{64e}'),
+        ("ب\u{301}", '\u{301}'),
+        ("A\u{200d}B", '\u{200d}'),
+    ] {
+        assert_eq!(
+            layout_page(s, 1, &PageOptions::default()),
+            Err(LayoutError::UnsupportedCharacter(bad))
+        );
+    }
+    assert_eq!(
+        layout_page(&"بِ".repeat(65), 1, &PageOptions::default()),
+        Err(LayoutError::TooLong)
+    );
+    let points = render("أَ\r\nا\u{654}َب");
+    assert!(points.iter().all(|p| matches!(p.letter, 0 | 4 | 7)));
+    assert_eq!(start(&points, 7).pen_down, 0);
 }

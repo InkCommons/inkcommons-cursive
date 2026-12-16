@@ -32,13 +32,16 @@ The default `multiscript` feature adds `layout_page` in Rust and a `flow` parame
 from inkcommons_cursive import layout_text
 
 mixed = layout_text("مرحبا InkCommons 2026", seed=7)
+vocalized = layout_text("مَرْحَبًا، كَيْفَ حَالُكَ؟ ١٢٣", seed=7)
 columns = layout_text("日本\n山川", flow="vertical-rl", line_pitch=1.8)
 ```
 
 - `auto` chooses a horizontal base direction per line. `ltr` and `rtl` set it explicitly. Bidirectional levels position runs and preserve the direction of numbers. Points stay in writing order, including returns to add marks. Right-aligned lines can have negative x coordinates.
 - `vertical-rl` and `vertical-lr` lay out upright cells top to bottom. A newline advances left or right by `line_pitch` (0.5 to 12 units). Both modes use the same repertoire of cells. Traditional Mongolian requires its own shaping model.
-- The limit is 128 Unicode scalars per page before normalization. The `letter` field indexes the first source scalar of a cluster. Clusters must compose to a single supported scalar. Unsupported content rejects the whole page. The C entry point `inkcommons_layout_page_v1` accepts a `PageOptionsV1` and returns `-4 - codepoint` for unsupported characters.
-- The Latin paths include additional accents and selected Vietnamese combinations. Greek, Russian and Hebrew use separate letterforms. Arabic has contextual connections, a lam-alef pair and delayed marks, with selected Persian and Urdu letters. Vocalization is outside this initial subset.
+- The limit is 128 Unicode scalars per page before normalization. The `letter` field indexes the first source scalar of a cluster. Apart from the Arabic marks and join controls below, clusters must compose to a single supported scalar. Unsupported content rejects the whole page. The C entry point `inkcommons_layout_page_v1` accepts a `PageOptionsV1` and returns `-4 - codepoint` for unsupported characters.
+- The Latin paths include additional accents and selected Vietnamese combinations. Greek, Russian and Hebrew use separate letterforms.
+- Horizontal Arabic covers U+0621–U+064A, including tatweel, plus the Persian and Urdu letters `پ چ ژ گ ک ی ٹ ڈ ڑ ں ے ھ ہ`. Contextual forms follow [Unicode joining types](https://www.unicode.org/Public/17.0.0/ucd/ArabicShaping.txt). ZWJ requests a joining form and ZWNJ breaks the connection. Lam combines with `ا أ إ آ`. Arabic punctuation `، ؛ ؟` keeps its own orientation. Both `٠١٢٣٤٥٦٧٨٩` and `۰۱۲۳۴۵۶۷۸۹` run left to right.
+- Each connected group starts with its right-to-left skeleton, followed by dots and other letter details, then harakat (U+064B–U+0652) and superscript alef (U+0670). Marks keep the base letter's index. Shadda sits closest to the letter under an upper vowel. Kasra stays below the body. This synthetic hand has no general mark collision avoidance, additional Quranic annotations, Arabic presentation forms or dedicated Nastaliq style. Syriac remains unsupported.
 - The vertical repertoire is small for Han and hiragana. Modern Hangul syllables are composed from component strokes. Tests check that each block produces ink. They do not establish native handwriting quality or correct stroke order for each form.
 
 The study tests one phrase per language for the 20 languages in the reference catalog. Twelve examples currently produce paths. Eight exercise explicit rejection (Georgian, Amharic, Sanskrit, Bengali, Tamil, Pali in Burmese script, Syriac and traditional Mongolian). The examples are synthetic. None of the photographs in the atlas is traced or distributed with the engine.

@@ -89,25 +89,21 @@ fn units(line: &str, flow: Flow, offset: u32) -> Result<(Vec<Unit>, bool), Layou
     let mut units = Vec::new();
     for (pos, g) in line.grapheme_indices(true) {
         let level = levels[pos];
-        let base = g.chars().next().unwrap();
-        for (i, mut c) in g.nfc().enumerate() {
-            // A leading join control can cluster with the preceding space.
-            // Give it the level of the Arabic letter it modifies.
-            let level = if arabic::control(c) && !arabic::letter(base) {
-                let end = pos + g.len();
-                if !line[end..].starts_with(arabic::letter) {
-                    return Err(LayoutError::UnsupportedCharacter(c));
-                }
-                levels[end]
-            } else if i == 0 || (arabic::letter(base) && arabic::control(c)) {
-                level
-            } else {
-                return Err(LayoutError::UnsupportedCharacter(c));
-            };
-            if level.is_rtl() {
-                c = get_mirrored(c).unwrap_or(c);
-            }
-            units.push(Unit { c, at, level });
+        let mut chars = g.nfc();
+        let mut c = chars.next().unwrap();
+        if level.is_rtl() {
+            c = get_mirrored(c).unwrap_or(c);
+        }
+        let unit = Unit { c, at, level };
+        let end = pos + g.len();
+        let next = (g.ends_with(arabic::control) && line[end..].starts_with(arabic::letter))
+            .then(|| levels[end]);
+        if arabic::letter(c) || arabic::control(c) || next.is_some() {
+            arabic::push_cluster(&mut units, unit, chars, next)?;
+        } else if let Some(extra) = chars.next() {
+            return Err(LayoutError::UnsupportedCharacter(extra));
+        } else {
+            units.push(unit);
         }
         at += g.chars().count() as u32;
     }

@@ -1,8 +1,12 @@
 //! Arabic pen hand. Every connection enters on the right and leaves on
 //! the left at y=10. Anchors are in writing order, without reflection.
+mod marks;
+
 use super::{strokes::draw, Unit};
 use crate::{handwriting::Pen, Gesture, LayoutError};
+use marks::Pending;
 
+const SCALE: f64 = 0.061;
 const ZWNJ: char = '\u{200c}';
 const ZWJ: char = '\u{200d}';
 
@@ -18,7 +22,35 @@ pub(super) fn letter(c: char) -> bool {
 }
 
 pub(super) fn in_word(c: char) -> bool {
-    letter(c) || control(c)
+    letter(c) || control(c) || marks::supported(c)
+}
+
+pub(super) fn push_cluster(
+    units: &mut Vec<Unit>,
+    base: Unit,
+    rest: impl Iterator<Item = char>,
+    next_arabic: Option<unicode_bidi::Level>,
+) -> Result<(), LayoutError> {
+    let arabic = letter(base.c);
+    let start = units.len();
+    for (i, c) in std::iter::once(base.c).chain(rest).enumerate() {
+        // A leading join control can cluster with the preceding space.
+        // Give it the level of the Arabic letter it modifies.
+        let level = if control(c) && !arabic {
+            next_arabic.ok_or(LayoutError::UnsupportedCharacter(c))?
+        } else if i == 0 || (arabic && (control(c) || marks::supported(c))) {
+            base.level
+        } else {
+            return Err(LayoutError::UnsupportedCharacter(c));
+        };
+        units.push(Unit { c, level, ..base });
+    }
+    // A vowel still belongs to the base when typed after a join control.
+    // Preserve the relative order of marks and of the controls themselves.
+    if arabic {
+        units[start..].sort_by_key(|u| control(u.c));
+    }
+    Ok(())
 }
 
 // Joining_Type for this repertoire, from Unicode 17 ArabicShaping.txt.
@@ -47,6 +79,15 @@ fn connects(right: char, left: char) -> bool {
         && !matches!(joining(left), Joining::Non)
 }
 
+fn alef_marks(c: char) -> &'static str {
+    match c {
+        'أ' => "3 -10 q -2 -10 2 -8 0 -7",
+        'إ' => "3 12 q -1 11 2 14 0 15",
+        'آ' => "5 -8 q 4 -10 2 -8 q 0 -7 -1 -9",
+        _ => "",
+    }
+}
+
 type Shape = (i32, &'static str, &'static str);
 fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
     // Body and supplementary pen strokes use the same local origin.
@@ -59,12 +100,7 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             } else {
                 "2 -6 q 1 0 2 10"
             },
-            match c {
-                'أ' => "3 -10 q -2 -10 2 -8 0 -7",
-                'إ' => "3 12 q -1 11 2 14 0 15",
-                'آ' => "5 -8 q 4 -10 2 -8 q 0 -7 -1 -9",
-                _ => "",
-            },
+            alef_marks(c),
         ),
         'ء' => (8, "6 4 c 2 1 -1 8 6 7 0 10", ""),
         'ب' | 'ت' | 'ث' | 'ن' | 'ي' | 'ئ' | 'ى' | 'ی' | 'پ' | 'ٹ' | 'ں' | 'ؽ' | 'ؾ' | 'ؿ' =>
@@ -130,7 +166,7 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
                 ('ن', 3) => "3 1 3 2",
                 ('ن', _) => "6 6 6 7",
                 ('ئ', 3) => "5 0 q 1 -2 2 2 0 3",
-                ('ئ', _) => "12 1 q 7 -1 9 3 6 4",
+                ('ئ', _) => "12 -2 q 7 -4 9 0 6 1",
                 ('ي' | 'ی', 3) => "1 14 1 15;5 14 5 15",
                 ('ي', _) => "6 19 6 20;10 19 10 20",
                 _ => "",
@@ -235,10 +271,11 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
         }
         'ط' | 'ظ' => (
             14,
-            if incoming {
-                "14 10 2 10 c 15 -6 21 11 0 10"
-            } else {
-                "2 10 c 15 -6 21 11 0 10"
+            match (incoming, out) {
+                (true, true) => "14 10 2 10 c 15 -6 21 11 0 10",
+                (false, true) => "2 10 c 15 -6 21 11 0 10",
+                (true, false) => "14 10 2 10 c 15 -6 21 11 2 10",
+                (false, false) => "2 10 c 15 -6 21 11 2 10",
             },
             // Delay the upright so the next letter starts at the baseline.
             if c == 'ظ' {
@@ -304,17 +341,20 @@ fn shape(c: char, incoming: bool, out: bool) -> Option<Shape> {
             "9 1 q 5 2 8 4 5 6",
         ),
         'ك' | 'ک' | 'گ' | 'ػ' | 'ؼ' => (
-            12,
+            if out { 12 } else { 17 },
             match (incoming, out) {
                 (true, true) => "12 10 4 2 11 -3 4 2 q 16 11 0 10",
                 (false, true) => "11 -3 4 2 q 16 11 0 10",
-                (true, false) => "12 10 4 2 11 -3 4 2 c 17 11 -2 13 2 6",
-                (false, false) => "11 -3 4 2 c 17 11 -2 13 2 6",
+                (true, false) => "17 10 9 2 16 -3 9 2 q 19 10 12 10 5 10 q 0 10 2 6",
+                (false, false) => "16 -3 9 2 q 19 10 12 10 5 10 q 0 10 2 6",
             },
             match c {
-                'گ' => "10 -6 3 -1",
-                'ػ' => "4 -4 4 -3;8 -7 8 -6",
-                'ؼ' => "4 14 4 15;8 14 8 15;6 17 6 18",
+                'گ' if out => "10 -6 3 -1",
+                'گ' => "15 -6 8 -1",
+                'ػ' if out => "4 -4 4 -3;8 -7 8 -6",
+                'ػ' => "9 -4 9 -3;13 -7 13 -6",
+                'ؼ' if out => "4 14 4 15;8 14 8 15;6 17 6 18",
+                'ؼ' => "6 14 6 15;10 14 10 15;8 17 8 18",
                 _ => "",
             },
         ),
@@ -427,9 +467,12 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
     let mut joined = false;
     let mut pending = Vec::new();
     let mut i = 0;
-    let scale = 0.061;
-    while i < units.len() {
-        let u = units[i];
+    // Combining marks are transparent for joining and ligature selection.
+    // Keep controls as separate neighbours, even inside a grapheme.
+    let clusters: Vec<_> = units.chunk_by(|_, b| marks::supported(b.c)).collect();
+    while i < clusters.len() {
+        let cluster = clusters[i];
+        let u = cluster[0];
         // ZWJ requests a contextual form even at an edge. A physical
         // connection also needs a previous exit with the pen still down.
         if control(u.c) {
@@ -437,63 +480,69 @@ pub(super) fn word(units: &[Unit]) -> Result<(Gesture, f64), LayoutError> {
             i += 1;
             continue;
         }
-        let incoming = i > 0 && connects(units[i - 1].c, u.c);
-        let next = units.get(i + 1).map(|u| u.c);
+        let incoming = i > 0 && connects(clusters[i - 1][0].c, u.c);
+        let next = clusters.get(i + 1).map(|s| s[0].c);
         let mut out = next.is_some_and(|c| connects(u.c, c));
         joined &= incoming;
         if !pen.points.is_empty() && !joined {
-            x -= 2.2 * scale;
+            marks::finish(&mut pen, &mut pending);
+            x -= 2.2 * SCALE;
         }
+        let start = pen.points.len();
         if u.c == 'ل' && matches!(next, Some('ا' | 'أ' | 'إ' | 'آ')) {
-            let start = if incoming {
+            let lam = if incoming {
                 "12 10 q 9 11 9 -6 q 10 6 1 10"
             } else {
                 "10 -6 q 10 6 1 10"
             };
-            x -= 12. * scale;
-            let map = |a: f64, b: f64| (x + a * scale, (b - 10.) * scale);
-            draw(&mut pen, start, u.at, map, joined);
+            x -= 12. * SCALE;
+            let map = |a: f64, b: f64| (x + a * SCALE, (b - 10.) * SCALE);
+            draw(&mut pen, lam, u.at, map, joined);
+            pending.push(Pending::new(cluster, x, 9., "", &pen.points[start..]));
+            i += 1;
+            let alef = clusters[i];
+            let start = pen.points.len();
             draw(
                 &mut pen,
                 "1 -5 q 8 4 9 9 q 8 11 1 10",
-                units[i + 1].at,
+                alef[0].at,
                 map,
                 false,
             );
-            i += 1;
-            let alef = units[i];
-            let (_, _, marks) = shape(alef.c, false, false).unwrap();
-            if !marks.is_empty() {
-                pending.push((x, alef.at, marks));
-            }
+            pending.push(Pending::new(
+                alef,
+                x,
+                2.,
+                alef_marks(alef[0].c),
+                &pen.points[start..],
+            ));
             out = false;
         } else {
-            let (w, body, marks) =
+            let (w, body, dots) =
                 shape(u.c, incoming, out).ok_or(LayoutError::UnsupportedCharacter(u.c))?;
-            x -= f64::from(w) * scale;
+            let width = f64::from(w);
+            x -= width * SCALE;
             draw(
                 &mut pen,
                 body,
                 u.at,
-                |a, b| (x + a * scale, (b - 10.) * scale),
+                |a, b| (x + a * SCALE, (b - 10.) * SCALE),
                 joined,
             );
-            if !marks.is_empty() {
-                pending.push((x, u.at, marks))
+            let center = match u.c {
+                'ل' if !out => 10.,
+                'س' | 'ش' | 'ص' | 'ض' if !out => width - 6.,
+                'ف' | 'ق' if !out => width - 4.,
+                _ => width / 2.,
+            };
+            if !dots.is_empty() || cluster.len() > 1 {
+                pending.push(Pending::new(cluster, x, center, dots, &pen.points[start..]));
             }
         }
         joined = out;
         i += 1;
     }
-    for (x, id, data) in pending {
-        draw(
-            &mut pen,
-            data,
-            id,
-            |a, b| (x + a * scale, (b - 10.) * scale),
-            false,
-        );
-    }
+    marks::finish(&mut pen, &mut pending);
     for p in &mut pen.points {
         p.x -= x;
     }
