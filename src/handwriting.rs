@@ -1,7 +1,7 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
 use crate::letters::{self, Cubic, Point};
 use crate::school::LetterForms;
-use crate::{FrenchHand, PressureContrast, RForm, SForm, SchoolFeatures, Writer};
+use crate::{FrenchHand, LeadIn, PressureContrast, RForm, SchoolFeatures, Writer};
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
 /// `pen_down == 0` is an explicit pen lift; pressure and timing are synthetic.
@@ -585,16 +585,16 @@ pub(crate) fn plan_latin(
             letters::glyph(forms, ch, joined, high, terminal, style.o_exit, rhythm)
         }
         .ok_or(LayoutError::UnsupportedCharacter(ch))?;
-        if let Some(s) = school {
-            if before_round
-                && !detached_exit
+        // A fresh lead-in needs its own space. Overlap the preceding
+        // exit with the bowl only when the next stroke starts on the bowl.
+        if let (Some(s), Some(round)) = (school, next.filter(|_| before_round)) {
+            if !detached_exit
                 && glyph.advance.is_none()
                 && (ch.is_lowercase() || letters::base(ch) == 'C')
+                && s.entry(letters::base(round)) == LeadIn::None
             {
                 if s.mid_height_joins {
-                    if s.no_lead_in_before.contains(letters::base(next.unwrap())) {
-                        glyph.advance = Some(glyph.end().0 - 0.26);
-                    }
+                    glyph.advance = Some(glyph.end().0 - 0.26);
                 } else {
                     glyph.exit_to_round(high_exit(ch));
                 }
@@ -645,13 +645,7 @@ pub(crate) fn plan_latin(
             }
         }
         cursor = pen.last.0;
-        // A terminal s ends on the left of its bowl. Advance past the
-        // bowl before a space or a new capital.
-        if ch == 's'
-            && terminal
-            && (forms.hand == FrenchHand::Connected
-                || school.is_some_and(|s| s.s_form == SForm::DropFinalExit))
-        {
+        if ch == 's' && terminal && forms.hand == FrenchHand::Connected {
             cursor = frame.map((0.94, 0.)).0;
         }
         if let Some(width) = glyph.advance {

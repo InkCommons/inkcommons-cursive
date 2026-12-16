@@ -26,8 +26,13 @@ pub enum RForm {
 /// The closed cursive s may keep its exit even at a word boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SForm {
+    /// Closed bowl with a connecting stroke even at word end.
     Closed,
+    /// Closed bowl with a connecting stroke only inside a word.
     DropFinalExit,
+    /// École's open bowl with a connecting stroke only inside a word.
+    Open,
+    /// Print-like s.
     Script,
 }
 
@@ -128,7 +133,7 @@ impl Default for SchoolFeatures {
             lower_hook: false,
             e_form: EForm::Looped,
             r_form: RForm::Cursive,
-            s_form: SForm::DropFinalExit,
+            s_form: SForm::Open,
             z_form: ZForm::Looped,
             lift_before_rounds: true,
             marks_after_word: true,
@@ -143,6 +148,14 @@ impl Default for SchoolFeatures {
 }
 
 impl SchoolFeatures {
+    pub(crate) fn entry(&self, base: char) -> LeadIn {
+        if self.no_lead_in_before.contains(base) {
+            LeadIn::None
+        } else {
+            self.lead_in
+        }
+    }
+
     /// Recommended pen for this model. Explicit pen settings can override it.
     pub fn pen(&self) -> CursiveOptions {
         let (pressure_min, pressure_max) = match self.contrast {
@@ -225,6 +238,7 @@ impl FrenchHand {
                 no_lead_in_before: "acdg",
                 mid_height_joins: true,
                 broken_upper_loops: true,
+                s_form: SForm::DropFinalExit,
                 e_form: EForm::Broken,
                 print_capitals: true,
                 proportions: Some(ministry),

@@ -121,13 +121,7 @@ pub(crate) fn glyph(
     let ruling = school.and_then(|s| s.proportions);
     let eyelets = school.is_some_and(|s| s.eyelets);
     let mid = school.is_some_and(|s| s.mid_height_joins);
-    let entry = school.map_or(LeadIn::Baseline, |s| {
-        if s.no_lead_in_before.contains(letter) {
-            LeadIn::None
-        } else {
-            s.lead_in
-        }
-    });
+    let entry = school.map_or(LeadIn::Baseline, |s| s.entry(letter));
     let direct = !joined && entry == LeadIn::None;
     let approach = joined || (school.is_some() && !direct);
     let mut start = (0., if entry == LeadIn::MidHeight { 0.5 } else { 0. });
@@ -789,9 +783,10 @@ pub(crate) fn glyph(
         'q' if school.is_some() => {
             // Return along the stem to carry on into u without a lift.
             c(1.01, 0.71, 1.01, 0.35, 1.01, -0.16);
-            c(1.01, -0.65, 1.01, -1.14, 1.01, -depth);
+            let (a, b) = ruling.map_or((-0.65, -1.14), |_| (-depth * 0.45, -depth * 0.73));
+            c(1.01, a, 1.01, b, 1.01, -depth);
             if !terminal {
-                c(1.01, -1.14, 1.01, -0.65, 1.01, -0.16);
+                c(1.01, b, 1.01, a, 1.01, -0.16);
                 c(1.01, 0.08, 1.22, -0.06, 1.40, 0.09);
             }
         }
@@ -966,19 +961,31 @@ pub(crate) fn glyph(
             c(0.54, -0.06, 0.88, 0., 1.12, 0.19);
         }
         's' if school.is_some() => {
-            let closed = school.is_some_and(|s| s.s_form == SForm::Closed);
-            if direct {
-                start = (0.54, 1.06);
-            } else if closed {
-                c(
-                    0.09,
-                    if from_high { 0.52 } else { 0.12 },
-                    0.15,
-                    0.23,
-                    0.20,
-                    0.31,
-                );
+            let closed = school.is_some_and(|s| s.s_form != SForm::Open);
+            let exit = !terminal || school.is_some_and(|s| s.s_form == SForm::Closed);
+            if !exit {
+                // A final s ends on the left. Advance past the bowl.
+                advance = Some(0.94);
+            }
+            let closure = if mid { 0.46 } else { 0.31 };
+            if closed {
+                if direct {
+                    start = (0.20, closure);
+                } else if mid {
+                    c(0.09, 0.52, 0.14, 0.42, 0.20, closure);
+                } else {
+                    c(
+                        0.09,
+                        if from_high { 0.52 } else { 0.12 },
+                        0.15,
+                        0.23,
+                        0.20,
+                        closure,
+                    );
+                }
                 c(0.35, 0.55, 0.48, 0.77, 0.54, 1.06);
+            } else if direct {
+                start = (0.54, 1.06);
             } else {
                 c(
                     0.20,
@@ -994,11 +1001,13 @@ pub(crate) fn glyph(
             }
             c(0.56, 0.81, 0.94, 0.67, 0.92, 0.34);
             if closed {
-                c(0.90, -0.06, 0.37, -0.10, 0.20, 0.31);
-                c(0.37, -0.10, 0.83, -0.07, 1.12, 0.12);
+                c(0.90, -0.06, 0.37, -0.10, 0.20, closure);
+                if exit {
+                    c(0.37, -0.10, 0.83, -0.07, 1.12, 0.12);
+                }
             } else {
                 c(0.90, 0.05, 0.57, -0.07, 0.22, 0.07);
-                if !terminal {
+                if exit {
                     c(0.49, -0.02, 0.90, -0.02, 1.12, 0.12);
                 }
             }
@@ -1192,13 +1201,7 @@ pub(crate) fn glyph(
         advance,
         marks,
     };
-    if mid
-        && ch.is_lowercase()
-        && advance.is_none()
-        && !(terminal
-            && (letter == 'q'
-                || (letter == 's' && school.is_some_and(|s| s.s_form == SForm::DropFinalExit))))
-    {
+    if mid && ch.is_lowercase() && advance.is_none() && !(terminal && letter == 'q') {
         glyph.mid_height_exit();
     }
     Some(glyph)

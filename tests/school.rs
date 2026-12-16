@@ -173,7 +173,11 @@ fn model_a_mid_height_round_restarts_and_final_s() {
         .iter()
         .zip(&medial)
         .all(|(p, q)| (p.x, p.y) == (q.x, q.y)));
-    assert!(final_s.last().unwrap().x < 0.15);
+    let end = final_s.last().unwrap();
+    assert!(end.x < 0.15);
+    assert!(final_s[..final_s.len() - 1]
+        .iter()
+        .any(|p| (p.x, p.y) == (end.x, end.y)));
 }
 
 #[test]
@@ -226,4 +230,27 @@ fn model_a_corners_keep_the_pen_down() {
             "{letter}"
         );
     }
+}
+
+#[test]
+fn round_lift_respects_the_custom_entry_and_depth() {
+    let mut model = A.school_features().unwrap();
+    model.lead_in = LeadIn::None;
+    model.proportions.as_mut().unwrap().lower_depth = 0.25;
+    let mut pen = model.pen();
+    pen.variation = 0.;
+    let path = inkcommons_cursive::layout_school_with_options(
+        "uq",
+        0,
+        &pen,
+        &FrenchStyle::default(),
+        &model,
+    )
+    .unwrap();
+    let i = path.iter().position(|p| p.letter == 1).unwrap();
+    assert_eq!(path[i].pen_down, 0);
+    assert!(path[i..]
+        .iter()
+        .any(|p| (p.x - path[i - 1].x).hypot(p.y - path[i - 1].y) < 0.015));
+    close(path.iter().map(|p| p.y).fold(0., f64::max), BODY * 0.25);
 }
