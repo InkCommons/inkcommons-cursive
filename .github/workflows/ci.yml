@@ -29,6 +29,11 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --release --all-targets -- -D warnings
       - run: cargo test --release
+      - name: Check the optional font writer
+        run: |
+          cargo clippy --release --all-targets --features font -- -D warnings
+          cargo test --release --features font,opentype
+          cargo build --locked --release --no-default-features --features font --target wasm32-unknown-unknown
       - name: Build without the multiscript feature
         run: cargo build --release --no-default-features
       - name: Build the WebAssembly study
