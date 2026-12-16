@@ -348,3 +348,129 @@ fn vertical_ellipsis_has_three_centered_dots() {
     assert!(dots.windows(2).all(|p| p[0].y < p[1].y));
     assert!(dots.iter().all(|p| (p.x - 0.66).abs() < 0.03));
 }
+
+#[test]
+fn columns_wrap_in_both_directions_and_count_explicit_breaks() {
+    for (flow, pitch) in [(Flow::VerticalRl, -2.), (Flow::VerticalLr, 2.)] {
+        let mut settings = PageOptions {
+            flow,
+            line_pitch: 2.,
+            max_column_cells: Some(2),
+            ..Default::default()
+        };
+        settings.pen.width = 1.25;
+        settings.pen.variation = 0.;
+        let g = layout_page("日12日日\r\n\n日", 4, &settings).unwrap();
+        let (x, y) = center(&g, 0);
+        assert!(center(&g, 1).1 > y && center(&g, 2).1 > y);
+        for (i, column, row) in [(3, 1., 0.), (4, 1., 1.), (8, 3., 0.)] {
+            let (a, b) = center(&g, i);
+            assert!((a - x - pitch * column).abs() < 1e-8);
+            assert!((b - y - 1.42 * row).abs() < 1e-8);
+        }
+        let g = layout_page("日　日", 4, &settings).unwrap();
+        assert!((center(&g, 2).0 - x - pitch).abs() < 1e-8);
+    }
+}
+
+#[test]
+fn wrapping_does_not_split_or_reshape_a_sideways_word() {
+    let mut settings = PageOptions {
+        flow: Flow::VerticalRl,
+        max_column_cells: Some(2),
+        ..Default::default()
+    };
+    let s = "日écriture本";
+    let g = layout_page(s, 7, &settings).unwrap();
+    settings.max_column_cells = None;
+    let unwrapped = layout_page(s, 7, &settings).unwrap();
+    assert_eq!(g.points.len(), unwrapped.points.len());
+    assert!(g.points.windows(2).all(|p| p[0].time_ms < p[1].time_ms));
+    for (p, q) in g.points.iter().zip(&unwrapped.points) {
+        let column = match p.letter {
+            0 => 0.,
+            9 => 2.,
+            _ => 1.,
+        };
+        assert_eq!((p.letter, p.pen_down), (q.letter, q.pen_down));
+        assert!((p.x + column * settings.line_pitch - q.x).abs() < 1e-8);
+        if column == 1. {
+            assert!((p.y + 1.42 - q.y).abs() < 1e-8);
+        }
+    }
+}
+
+#[test]
+fn wrapping_requires_vertical_flow_and_positive_cell_count() {
+    for (flow, limit) in [(Flow::VerticalLr, 0), (Flow::Auto, 2)] {
+        let settings = PageOptions {
+            flow,
+            max_column_cells: Some(limit),
+            ..Default::default()
+        };
+        assert_eq!(
+            layout_page("日本", 7, &settings),
+            Err(LayoutError::InvalidOptions)
+        );
+    }
+}
+
+#[test]
+fn page_abi_v2_keeps_v1_defaults_and_checks_buffer_sizes() {
+    use inkcommons_cursive::{
+        inkcommons_layout_page_v1, inkcommons_layout_page_v2, FrenchOptionsV1, FrenchOptionsV3,
+        PageOptionsV1, PageOptionsV2, PenPoint,
+    };
+    use std::{mem::size_of, ptr::null_mut};
+    let text = "日本";
+    let opts = PageOptionsV2 {
+        page: PageOptionsV1 {
+            settings: FrenchOptionsV3 {
+                style: FrenchOptionsV1 {
+                    pen: Default::default(),
+                    o_exit: 0.84,
+                    flags: 0,
+                },
+                handedness: 0,
+                position: 0,
+                crossbar: 0,
+                paper_rotation: 0.,
+                pen_angle: 0.,
+            },
+            flow: Flow::VerticalRl as u32,
+            line_pitch: 2.,
+        },
+        max_column_cells: 0,
+    };
+    let v1 = size_of::<PageOptionsV1>();
+    let v2 = size_of::<PageOptionsV2>();
+    let expected = render(text, Flow::VerticalRl).points;
+    let mut buffer = vec![PenPoint::default(); expected.len()];
+    let len = buffer.len();
+    unsafe {
+        let old = |size, out, capacity| {
+            inkcommons_layout_page_v1(
+                text.as_ptr(),
+                text.len(),
+                7,
+                0,
+                &opts.page,
+                size,
+                out,
+                capacity,
+            )
+        };
+        let new = |size, out, capacity| {
+            inkcommons_layout_page_v2(text.as_ptr(), text.len(), 7, 0, &opts, size, out, capacity)
+        };
+        assert_eq!(old(v2, null_mut(), 0), -1);
+        assert_eq!(new(v1, null_mut(), 0), -1);
+        assert_eq!(new(v2, null_mut(), 0), len as isize);
+        assert_eq!(new(v2, buffer.as_mut_ptr(), len - 1), -3);
+        assert_eq!(old(v1, buffer.as_mut_ptr(), len), len as isize);
+        assert_eq!(buffer, expected);
+        buffer.fill(PenPoint::default());
+        assert_eq!(new(v2, buffer.as_mut_ptr(), len), len as isize);
+        assert_eq!(buffer, expected);
+    }
+}

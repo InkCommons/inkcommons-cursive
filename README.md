@@ -32,14 +32,16 @@ The default `multiscript` feature adds `layout_page` in Rust and a `flow` parame
 from inkcommons_cursive import layout_text
 
 mixed = layout_text("مرحبا InkCommons 2026", seed=7)
-columns = layout_text("日本\n山川", flow="vertical-rl", line_pitch=1.8)
+columns = layout_text("12月3日\n「こんにちは。」\n日本InkCommons",
+                      flow="vertical-rl", line_pitch=1.8, max_column_cells=8)
 ```
 
 - `auto` chooses a horizontal base direction per line. `ltr` and `rtl` set it explicitly. Bidirectional levels position runs and preserve the direction of numbers. Points stay in writing order, including returns to add marks. Right-aligned lines can have negative x coordinates.
-- `vertical-rl` and `vertical-lr` lay out upright cells top to bottom. A newline advances left or right by `line_pitch` (0.5 to 12 units). Both modes use the same repertoire of cells. Traditional Mongolian requires its own shaping model.
-- The limit is 128 Unicode scalars per page before normalization. The `letter` field indexes the first source scalar of a cluster. Clusters must compose to a single supported scalar. Unsupported content rejects the whole page. The C entry point `inkcommons_layout_page_v1` accepts a `PageOptionsV1` and returns `-4 - codepoint` for unsupported characters.
+- `vertical-rl` and `vertical-lr` advance top to bottom. A newline moves the next column left or right by `line_pitch` (0.5 to 12 units). For supported characters the engine uses [Unicode vertical orientation](https://www.unicode.org/reports/tr50/) via `unicode-vo`. It keeps Han, kana and Hangul upright and turns horizontal words 90° clockwise after shaping, preserving joins and delayed marks. One or two consecutive ASCII digits share one horizontal cell (*tate-chu-yoko*). Longer numbers turn sideways.
+- Vertical columns wrap only when you set `max_column_cells` to a positive integer in Python or `Some(n)` in Rust's `PageOptions`. The limit measures upright cell heights. Sideways words use their measured length and stay intact, even if a single word exceeds the limit. Wrapping does not implement Japanese line-breaking restrictions on punctuation.
+- The limit is 128 Unicode scalars per page before normalization. The `letter` field indexes the first source scalar of a cluster. Clusters must compose to a single supported scalar. Unsupported content rejects the whole page. Both C page functions return `-4 - codepoint` for unsupported characters. `inkcommons_layout_page_v1` keeps its original `PageOptionsV1` layout. `inkcommons_layout_page_v2` accepts `PageOptionsV2`, which contains the v1 options followed by a `uint32_t max_column_cells` (zero disables wrapping).
 - The Latin paths include additional accents and selected Vietnamese combinations. Greek, Russian and Hebrew use separate letterforms. Arabic has contextual connections, a lam-alef pair and delayed marks, with selected Persian and Urdu letters. Vocalization is outside this initial subset.
-- The vertical repertoire is small for Han and hiragana. Modern Hangul syllables are composed from component strokes. Tests check that each block produces ink. They do not establish native handwriting quality or correct stroke order for each form.
+- The basic hiragana and katakana sets include small and voiced forms. In columns, small kana and `、。` sit toward the upper right, `「」『』（）ー` turn clockwise and `…` stacks three dots. Modern Hangul syllables use component strokes. Han coverage remains small. Halfwidth kana, general fullwidth Latin text, most other Japanese punctuation and traditional Mongolian shaping are outside this subset. The strokes are synthetic and have not been validated as teaching models.
 
 The study tests one phrase per language for the 20 languages in the reference catalog. Twelve examples currently produce paths. Eight exercise explicit rejection (Georgian, Amharic, Sanskrit, Bengali, Tamil, Pali in Burmese script, Syriac and traditional Mongolian). The examples are synthetic. None of the photographs in the atlas is traced or distributed with the engine.
 

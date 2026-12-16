@@ -17,7 +17,7 @@ fn sideways(c: char) -> bool {
 pub(super) fn line(
     out: &mut Gesture,
     items: &[Unit],
-    column: usize,
+    column: &mut usize,
     seed: u64,
     settings: &PageOptions,
 ) -> Result<(), LayoutError> {
@@ -26,6 +26,9 @@ pub(super) fn line(
     } else {
         settings.line_pitch
     };
+    let limit = settings
+        .max_column_cells
+        .map_or(f64::INFINITY, |n| f64::from(n) * east::PITCH);
     let mut fragment = *settings;
     let mut y = 0.;
     let mut i = 0;
@@ -75,7 +78,13 @@ pub(super) fn line(
         for unit in &items[start..i] {
             fragment.style.capital_context = fragment.style.capital_context.after(unit.c);
         }
-        let x = column as f64 * pitch / settings.pen.width;
+        // Decide after shaping. Ignore rounding error at an exact fit, and
+        // let trailing whitespace overflow without creating empty columns.
+        if !ink.points.is_empty() && y > 0. && y + advance > limit + 1e-9 {
+            *column += 1;
+            y = 0.;
+        }
+        let x = *column as f64 * pitch / settings.pen.width;
         append(out, ink, x, y);
         y += advance;
     }

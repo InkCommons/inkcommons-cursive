@@ -26,6 +26,22 @@ class WritingSystems(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r'U\+672A'):
             layout_text('日本未', flow='vertical-rl')
 
+    def test_wrap_columns(self):
+        for flow, direction in [('vertical-rl', -1), ('vertical-lr', 1)]:
+            text = '日12月日本'
+            default = layout_text(text, flow=flow, line_pitch=2)
+            wrapped = layout_text(text, flow=flow, line_pitch=2, max_column_cells=2)
+            for a, b in zip(default, wrapped, strict=True):
+                column = 0 if a.letter < 3 else 1 if a.letter < 5 else 2
+                self.assertEqual((a.letter, a.pen_down), (b.letter, b.pen_down))
+                self.assertAlmostEqual(b.x - a.x, direction * 2 * column)
+                self.assertAlmostEqual(a.y - b.y, 2 * 1.42 * column)
+        for limit in [True, 0, -1, 1.5, 2**32]:
+            with self.assertRaises(ValueError):
+                layout_text('日本', flow='vertical-rl', max_column_cells=limit)
+        with self.assertRaises(ValueError):
+            layout_text('日本', max_column_cells=2)
+
     def test_errors(self):
         with self.assertRaisesRegex(ValueError, 'U\\+1F642'):
             layout_text('Bonjour 🙂')

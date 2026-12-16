@@ -29,6 +29,9 @@ pub enum Flow {
 pub struct PageOptions {
     pub flow: Flow,
     pub line_pitch: f64,
+    /// Optional positive limit in upright cell heights for vertical flows.
+    /// A longer sideways word stays intact in a column of its own.
+    pub max_column_cells: Option<u32>,
     pub pen: CursiveOptions,
     pub style: FrenchStyle,
     pub hand: FrenchHand,
@@ -39,6 +42,7 @@ impl Default for PageOptions {
         Self {
             flow: Flow::Auto,
             line_pitch: 3.2,
+            max_column_cells: None,
             pen: Default::default(),
             style: Default::default(),
             hand: Default::default(),
@@ -258,7 +262,11 @@ fn latin_letter(c: char) -> bool {
 /// In vertical mode a newline starts the next column. Unsupported groups
 /// fail atomically. The returned order is the replay order.
 pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gesture, LayoutError> {
-    if !settings.writer.valid()
+    let vertical = matches!(settings.flow, Flow::VerticalLr | Flow::VerticalRl);
+    if settings
+        .max_column_cells
+        .is_some_and(|n| n == 0 || !vertical)
+        || !settings.writer.valid()
         || !settings.pen.valid()
         || !(0.40..=1.).contains(&settings.style.o_exit)
         || !(0.5..=12.).contains(&settings.line_pitch)
@@ -273,13 +281,13 @@ pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gest
     }
     let mut out = blank();
     let mut offset = 0;
-    let vertical = matches!(settings.flow, Flow::VerticalLr | Flow::VerticalRl);
     let mut pen = settings.pen;
     // Slant belongs to a cell or a baseline, never to the page as a whole.
     if vertical {
         pen.slant = 0.;
     }
     let mut baselines = Vec::new();
+    let mut column = 0;
     for (line_no, line) in text.split('\n').enumerate() {
         let next_offset = offset + line.chars().count() as u32 + 1;
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -287,13 +295,14 @@ pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gest
         if !line.chars().all(space) {
             let (items, rtl) = units(line, settings.flow, offset)?;
             if vertical {
-                vertical::line(&mut out, &items, line_no, seed, settings)?;
+                vertical::line(&mut out, &items, &mut column, seed, settings)?;
             } else {
                 let g = horizontal(&items, rtl, seed.wrapping_add(line_no as u64), settings)?;
                 baselines.push((out.points.len()..out.points.len() + g.points.len(), pitch));
                 append(&mut out, g, 0., pitch);
             }
         }
+        column += 1;
         offset = next_offset;
     }
     if out.points.is_empty() {
@@ -337,17 +346,65 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
     output: *mut crate::PenPoint,
     capacity: usize,
 ) -> isize {
-    if text.is_null()
-        || len > 1024
-        || options.is_null()
-        || size != std::mem::size_of::<PageOptionsV1>()
-    {
+    if options.is_null() || size != std::mem::size_of::<PageOptionsV1>() {
+        return -1;
+    }
+    layout_page_ffi(text, len, seed, hand, (&*options, 0), output, capacity)
+}
+
+/// Version 2 extends the unchanged v1 options. Zero disables column wrapping.
+#[repr(C)]
+pub struct PageOptionsV2 {
+    pub page: PageOptionsV1,
+    pub max_column_cells: u32,
+}
+
+/// Lay out a page with optional vertical wrapping.
+///
+/// # Safety
+/// Same buffer contract as `inkcommons_layout_page_v1`, with an aligned,
+/// initialized `PageOptionsV2`.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_layout_page_v2(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    hand: u32,
+    options: *const PageOptionsV2,
+    size: usize,
+    output: *mut crate::PenPoint,
+    capacity: usize,
+) -> isize {
+    if options.is_null() || size != std::mem::size_of::<PageOptionsV2>() {
+        return -1;
+    }
+    let opts = &*options;
+    layout_page_ffi(
+        text,
+        len,
+        seed,
+        hand,
+        (&opts.page, opts.max_column_cells),
+        output,
+        capacity,
+    )
+}
+
+unsafe fn layout_page_ffi(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    hand: u32,
+    (opts, limit): (&PageOptionsV1, u32),
+    output: *mut crate::PenPoint,
+    capacity: usize,
+) -> isize {
+    if text.is_null() || len > 1024 {
         return -1;
     }
     let Ok(source) = std::str::from_utf8(std::slice::from_raw_parts(text, len)) else {
         return -1;
     };
-    let opts = &*options;
     let s = &opts.settings;
     let Some(hand) = FrenchHand::from_id(hand) else {
         return -1;
@@ -387,6 +444,7 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
         style,
         writer,
         line_pitch: opts.line_pitch,
+        max_column_cells: (limit != 0).then_some(limit),
     };
     match layout_page(source, seed, &settings) {
         Ok(ink) => crate::write_points(&ink.points, output, capacity),

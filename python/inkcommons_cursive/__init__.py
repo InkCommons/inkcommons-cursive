@@ -91,6 +91,10 @@ class _PageOptionsV1(ctypes.Structure):
                 ('line_pitch', ctypes.c_double)]
 
 
+class _PageOptionsV2(ctypes.Structure):
+    _fields_ = [('page', _PageOptionsV1), ('max_column_cells', ctypes.c_uint32)]
+
+
 FLOWS = ('auto', 'ltr', 'rtl', 'vertical-rl', 'vertical-lr')
 
 
@@ -115,8 +119,12 @@ def hand_pen(hand: str) -> CursiveOptions:
 def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
                 *, style: FrenchStyle = FrenchStyle(), hand: str = 'connected',
                 writer: Writer | None = None, flow: str = 'auto',
-                line_pitch: float = 3.2) -> list[PenPoint]:
-    """Return synthetic gestures in replay order, indexed by source Unicode scalar."""
+                line_pitch: float = 3.2, max_column_cells: int | None = None) -> list[PenPoint]:
+    """Return synthetic gestures in replay order, indexed by source Unicode scalar.
+
+    Vertical flows optionally wrap after max_column_cells upright cell heights.
+    Sideways words stay intact even when longer than the column.
+    """
     raw = text.encode('utf-8')
     if hand not in HANDS:
         raise ValueError(f'Unsupported hand {hand!r}')
@@ -137,6 +145,14 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
         raise ValueError(f'Unsupported flow {flow!r}')
     library = _library()
     page = getattr(library, 'inkcommons_layout_page_v1', None)
+    if max_column_cells is not None:
+        if flow not in ('vertical-rl', 'vertical-lr'):
+            raise ValueError('max_column_cells requires vertical flow')
+        if type(max_column_cells) is not int or not 1 <= max_column_cells <= 2**32 - 1:
+            raise ValueError('max_column_cells must be a positive 32-bit integer')
+        page = getattr(library, 'inkcommons_layout_page_v2', None)
+        if page is None:
+            raise ValueError('This library does not support column wrapping')
     if page is not None and writer is None:
         writer = Writer()
     if page is None and (flow != 'auto' or line_pitch != 3.2):
@@ -155,6 +171,8 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
             fn = library.inkcommons_layout_french_v3
         else:
             settings = _PageOptionsV1(settings, FLOWS.index(flow), line_pitch)
+            if max_column_cells is not None:
+                settings = _PageOptionsV2(settings, max_column_cells)
             fn = page
     fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
                    ctypes.c_uint32, ctypes.POINTER(type(settings)), ctypes.c_size_t,
