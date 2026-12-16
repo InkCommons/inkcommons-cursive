@@ -23,7 +23,11 @@ class InkmlTest(unittest.TestCase):
                          sorted({p.letter for p in points}))
         samples = [list(map(float, s.split())) for t in root.findall(ns + 'trace')
                    for s in t.text.split(',')]
-        self.assertEqual(samples, [[p.x, p.y, p.time_ms, p.pressure] for p in points])
+        expected = [[p.x, p.y, p.time_ms, p.pressure] for p in points]
+        self.assertEqual(len(samples), len(expected))
+        for got, want in zip(samples, expected):
+            for value, exact, places in zip(got, want, (5, 5, 2, 4)):
+                self.assertAlmostEqual(value, exact, delta=0.51 * 10 ** -places)
 
     def test_invalid_export(self):
         points = layout_text('été')

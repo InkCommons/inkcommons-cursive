@@ -84,7 +84,14 @@ fn round_trip_channels_ids_and_character_ranges() {
         for stroke in strokes {
             for (j, (values, letter)) in stroke.iter().enumerate() {
                 let p = expected.next().unwrap();
-                assert_eq!(*values, [p.x, p.y, p.time_ms, p.pressure]);
+                let tolerances = [5.1e-6, 5.1e-6, 5.1e-3, 5.1e-5];
+                for ((value, exact), tolerance) in values
+                    .iter()
+                    .zip([p.x, p.y, p.time_ms, p.pressure])
+                    .zip(tolerances)
+                {
+                    assert!((value - exact).abs() <= tolerance, "{value} vs {exact}");
+                }
                 assert_eq!(p.pen_down == 0, j == 0);
                 assert_eq!(*letter, Some(p.letter));
             }

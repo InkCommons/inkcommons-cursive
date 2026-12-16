@@ -124,7 +124,13 @@ pub fn export_inkml(
             if j != 0 {
                 out.push_str(", ");
             }
-            write!(out, "{} {} {} {}", p.x, p.y, p.time_ms, p.pressure).unwrap();
+            decimal(&mut out, p.x, 5);
+            out.push(' ');
+            decimal(&mut out, p.y, 5);
+            out.push(' ');
+            decimal(&mut out, p.time_ms, 2);
+            out.push(' ');
+            decimal(&mut out, p.pressure, 4);
         }
         out.push_str("</trace>\n");
     }
@@ -176,4 +182,40 @@ pub unsafe extern "C" fn inkcommons_export_inkml_v1(
         std::ptr::copy_nonoverlapping(xml.as_ptr(), output, xml.len());
     }
     xml.len() as isize
+}
+
+/// Write a finite value with at most `places` decimals, without trailing
+/// zeros or negative zero. Fixed precision keeps files small and makes output
+/// identical across platforms whose math libraries differ in the last bits.
+fn decimal(out: &mut String, value: f64, places: usize) {
+    let mut text = format!("{value:.places$}");
+    if text.contains('.') {
+        let trimmed = text.trim_end_matches('0').trim_end_matches('.').len();
+        text.truncate(trimmed);
+    }
+    if text == "-0" {
+        text = String::from("0");
+    }
+    out.push_str(&text);
+}
+
+#[cfg(test)]
+mod decimal_tests {
+    use super::decimal;
+
+    #[test]
+    fn rounds_and_trims() {
+        for (value, places, expected) in [
+            (0.0, 5, "0"),
+            (-0.000001, 5, "0"),
+            (1.5, 2, "1.5"),
+            (12.576470522287313, 2, "12.58"),
+            (-0.004264973280333208, 5, "-0.00426"),
+            (1144.0, 2, "1144"),
+        ] {
+            let mut out = String::new();
+            decimal(&mut out, value, places);
+            assert_eq!(out, expected, "{value}");
+        }
+    }
 }
