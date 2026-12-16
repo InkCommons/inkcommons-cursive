@@ -21,6 +21,18 @@ label{display:flex;align-items:center;gap:10px;font-size:15px}
 select,button{font:inherit;color:inherit;padding:6px 12px;border:1px solid #b9b9af;border-radius:5px;background:#fffefa;cursor:pointer}
 input{accent-color:var(--accent);margin:0;cursor:pointer}
 input[type=checkbox]{width:17px;height:17px}
+.styles{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap;margin-top:16px}
+.styles fieldset{margin:0;padding:0;display:flex;border:1px solid #b9b9af;border-radius:6px;min-width:0;background:#fffefa}
+.styles label{position:relative}
+.styles input[type=radio]{position:absolute;opacity:0;width:1px;height:1px}
+.styles span{display:block;cursor:pointer;padding:6px 15px;border-radius:4px}
+.styles input:checked+span{color:white;background:var(--ink)}
+.styles input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
+#seed{font:15px ui-monospace,monospace;width:74px;padding:7px;border:1px solid #b9b9af;border-radius:5px;cursor:text}
+#mix{display:flex;align-items:center;gap:12px}
+#mix button{background:transparent;color:var(--accent);border:1px solid currentColor;width:auto;padding:6px 10px;font-size:14px}
+#mix button:disabled{opacity:.5;cursor:default}
+#mix button:enabled:hover{background:#ffdfd0}
 #entry{display:flex;gap:12px;flex-wrap:wrap}
 #sample{flex:1;min-width:0;width:100%;padding:10px 12px;font:18px Georgia,serif;cursor:text;border:1px solid #b9b9af;border-radius:5px;background:#fffefa;color:inherit}
 #status{color:var(--accent);margin-bottom:8px}
@@ -43,20 +55,34 @@ footer{padding-top:12px;border-top:1px solid var(--rule);color:#68695e}
  .panel{padding:12px 10px 0}.row{display:grid;grid-template-columns:1fr auto;gap:6px}.details{grid-column:span 2}
  header small{font-size:10px}h2{font-size:22px}.controls label{font-size:14px}.controls{gap:8px 18px}
  #sample{flex-basis:100%}#entry{gap:6px}.controls select{padding:5px}p{margin-bottom:12px}
+ .styles span{font-size:14px;padding:6px 8px}.styles fieldset{width:100%}.styles fieldset label{flex:auto;text-align:center;justify-content:center}
+ .styles{gap:8px}.styles span{width:100%}
  canvas{height:150px}h1{margin-top:20px}.playback{gap:8px}button{width:80px}output{font-size:12px}
 }
 </style>
-<header><strong>InkCommons</strong><small>Research notebook / 01</small></header>
+<header><strong>InkCommons</strong><small>Research notebook / 02</small></header>
 <h1>From glyphs to gestures</h1>
-<p>Type in French to compare the font with the moving pen. Try “lit” to see how a ligature affects the writing.</p>
+<p>Compare the two m’s in “InkCommons”. Choose a fixed style or mix the letterforms and replay the pen strokes.</p>
 <div id="entry">
   <input id="sample" type="text" aria-label="French text" value="InkCommons" maxlength="128" spellcheck="false">
   <select id="examples" aria-label="Writing examples">
     <option value="">Try an example…</option>
-    <option>lit</option><option>InkCommons</option><option>ChatGPT répond.</option>
+    <option>lit</option><option>InkCommons</option><option>mille millimètres</option><option>Elle aime les livres.</option><option>Comme une plume</option><option>ChatGPT répond.</option>
     <option>À Noël, Léa écrit.</option><option>Un cœur à l’œuvre</option>
     <option>2 lauréats, 2 500 €</option><option>Été à Paris !</option><option>été lit</option>
   </select>
+</div>
+<div class="styles">
+  <fieldset aria-label="Lowercase letterforms">
+    <label><input type="radio" name="forms" value="0"><span>Regular</span></label>
+    <label><input type="radio" name="forms" value="1"><span>Compact</span></label>
+    <label><input type="radio" name="forms" value="2"><span>Open</span></label>
+    <label><input type="radio" name="forms" value="3" checked><span>Mixed</span></label>
+  </fieldset>
+  <div id="mix">
+    <label>Seed <input type="number" id="seed" value="1" min="0" max="9999" step="1"></label>
+    <button id="next" type="button">New mix</button>
+  </div>
 </div>
 <div class="controls">
   <label>Ornate capitals <select id="capitals"><option value="0">Sentence starts</option><option value="1">Word starts</option><option value="2">Always</option><option value="3">Never</option></select></label>
@@ -203,7 +229,7 @@ function chip(parent, label) {
 
 function clear(message) {
   points = null;
-  play.disabled = seek.disabled = true;
+  play.disabled = seek.disabled = el('next').disabled = true;
   track.style.width = '100%';
   for (const id of ['type', 'ink']) el(id).width = 0;
   for (const id of ['count', 'glyphs', 'strokes', 'steps', 'clock']) el(id).replaceChildren();
@@ -218,8 +244,10 @@ function layout(typing = false, initial = false) {
   if (!text.trim()) return clear('Enter a word or a sentence.');
   if (input.length > 512 || [...text].length > 128) return clear('Use up to 128 characters.');
   new Uint8Array(api.memory.buffer, api.input(), input.length).set(input);
+  const forms = Number(document.querySelector('input[name=forms]:checked').value);
+  el('next').disabled = forms !== 3 || !/\p{Ll}/u.test(text);
   const n = api.write(input.length, el('liga').checked, el('timing').value === 'word',
-                      Number(el('capitals').value));
+                      Number(el('capitals').value), forms, el('seed').valueAsNumber);
   if (!n) return clear('This font covers French letters, numbers and common punctuation. Check the text above.');
   play.disabled = seek.disabled = false;
   el('status').textContent = '';
@@ -291,6 +319,23 @@ try {
     sample.value = event.target.value;
     event.target.value = '';
     layout();
+  };
+  function updateForms() {
+    const mixed = document.querySelector('input[name=forms]:checked').value === '3';
+    const seed = el('seed');
+    seed.disabled = !mixed;
+    if (!seed.value || !seed.validity.valid) seed.value = '1';
+    // Keep the entire word visible for immediate comparison between forms.
+    const left = sheet.scrollLeft;
+    layout(false, true);
+    sheet.scrollLeft = left;
+  }
+  for (const radio of document.querySelectorAll('input[name=forms]')) radio.onchange = updateForms;
+  el('seed').onchange = updateForms;
+  el('next').onclick = () => {
+    const seed = el('seed').valueAsNumber;
+    el('seed').value = seed === 9999 ? 1 : seed + 1;
+    updateForms();
   };
   for (const id of ['liga','timing','capitals']) el(id).onchange = () => layout();
   sheet.onscroll = () => { if (points && offset !== sheet.scrollLeft) { outlines(); draw(time); } };

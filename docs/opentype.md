@@ -28,13 +28,32 @@ Open `target/gesture/inkcommons-harfrust.html` in a browser with WebAssembly ena
 
 Try **InkCommons** to see how the initial I connects to n. Compare **ChatGPT répond.** under the sentence and always settings. Try **À Noël, Léa écrit.** for accents and **2 lauréats, 2 500 €** for multiple-stroke symbols. Use the slider to inspect pen lifts. The bridge loads only the fixture. The build targets WebAssembly without enabling execution of font-supplied code.
 
+## Comparing letterforms
+
+Try **mille millimètres**. Watch the two loops in **ll**, the spacing of the arches in **m**, and the height of the dots. The style controls update the entire sample immediately. Press **Replay** to watch the movement.
+
+| Setting | Lowercase drawing |
+| --- | --- |
+| Regular | The original connected hand. This is the Rust default. |
+| Compact | Narrower arches derived from the manuscript hand, with extra slant. |
+| Open | Wider shoulders derived from the everyday hand and a small loop at the exit of o. |
+| Mixed | A repeatable choice among the three forms for each lowercase letter. This is the study page default. |
+
+The font supplies 104 lowercase alternates in each of two OpenType stylistic sets, `ss02` for Compact and `ss03` for Open. The substitutions run after the high joins, initial rounds and ligature lookup. Both sets retain looped ascenders. Each glyph has matching contours and motion data generated from the same pen paths. Capitals, punctuation, digits and spaces have independent rules.
+
+Mixed mode uses the seed and the position after composing French accents. Adjacent repeated lowercase letters take different forms. The two letters in **li** share a style so the loop of **l** stays put when **i** completes the ligature. Appending letters preserves the previous choices. Inserting earlier in the text may change subsequent choices. Select **New mix** for another sample or enter a previous seed to reproduce it with the same font and settings. The seed controls a finite selection of forms. Pressure and timing are computed from the resulting paths.
+
 ## Rust API
 
 ```rust
-use inkcommons_cursive::opentype::{GestureFont, Settings};
+use inkcommons_cursive::opentype::{GestureFont, LetterForms, Settings};
 
 let font = GestureFont::new(include_bytes!("tests/fixtures/ink-study.ttf")).unwrap();
-let run = font.layout("lit", Settings::default()).unwrap();
+let settings = Settings {
+    letter_forms: LetterForms::Mixed { seed: 1 },
+    ..Settings::default()
+};
+let run = font.layout("lit", settings).unwrap();
 assert_eq!(run.glyphs.len(), 2);
 assert_eq!(run.points.iter().filter(|p| p.pen_down == 0).count(), 3);
 ```
@@ -72,6 +91,6 @@ PYTHONPATH=python INKCOMMONS_CURSIVE_LIBRARY="$PWD/target/debug/libinkcommons_cu
 python examples/opentype/compare.py
 ```
 
-The check compares glyph IDs, scalar cluster indices and horizontal advances from HarfBuzz via uharfbuzz and the compiled HarfRust example. It covers 3,827 cases on this font. These include the original short corpus, all 155 input characters followed by l, every pair of the 44 lowercase letters, and 13 samples with two ligature settings and four capital settings. Stroke order, speed, pressure, malformed tables and unsupported input have separate Rust tests.
+The check compares glyph IDs, scalar cluster indices and horizontal advances from HarfBuzz via uharfbuzz and the compiled HarfRust example. It covers 11,482 shaping cases on this font. Each fixed style runs the original short corpus, all 155 input characters followed by l, every pair of the 44 lowercase letters, and 13 samples with two ligature settings and four capital settings. A separate mixed run checks explicit feature ranges for **InkCommons** with seed 1. Stroke order, speed, pressure, malformed tables and unsupported input have separate Rust tests.
 
 With Playwright and its Chromium executable available, run `node examples/opentype/check.cjs` after packaging. This opens the local HTML file, tests typing, playback, settings, unsupported text and narrow screens, checks for network requests and saves screenshots under `target/gesture/`.

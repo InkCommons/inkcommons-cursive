@@ -20,7 +20,7 @@ The script saves a PNG and an animated GIF. Use `--still` to skip the animation.
 
 ## OpenType gesture study
 
-The optional `opentype` feature uses HarfRust for glyph placement and the InkCommons pen for motion. Try the [offline comparison](docs/opentype.md) to type French text, compare ornate and simple capitals, toggle the `li` ligature and change when the pen adds dots, crossbars and accents. This experiment requires Rust 1.85+ and a specially prepared font. The normal writing engine and Python interface are unchanged.
+The optional `opentype` feature uses HarfRust for glyph placement and the InkCommons pen for motion. Try the [offline comparison](docs/opentype.md) to type French text, compare lowercase forms, choose ornate capitals, toggle the `li` ligature and change when the pen adds marks. In Mixed mode, changing the seed gives a new combination of letterforms. Restore the seed to replay the same gestures. This experiment requires Rust 1.85+ and a specially prepared font. The normal writing engine and Python interface are unchanged.
 
 ## Experimental writing systems
 

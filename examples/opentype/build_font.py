@@ -53,17 +53,65 @@ for group, suffix in [(UPPER, "ornate"), (LOWER, "high"), (ROUND, "initial")]:
         GLYPHS[NAMES[text] + "." + suffix] = text
 
 
+# Apply stylistic substitutions last. This preserves the initial, high-entry
+# and ligature decisions of the previous lookups.
+BASES = [name for name, text in GLYPHS.items() if text in LOWER]
+STYLES = {"compact": "ss02", "open": "ss03"}
+for variant in STYLES:
+    for name in BASES:
+        GLYPHS[f"{name}.{variant}"] = GLYPHS[name]
+
+
+def model(text, variant):
+    # Vary shoulders, arch spacing and rounded exits but keep looped
+    # ascenders in all three sets, including the l inside a li ligature.
+    if variant == "compact":
+        hand = "manuscript" if text in ("m", "n") else "connected"
+        return hand, CursiveOptions(width=0.96, slant=0.105, variation=0.72)
+    if variant == "open":
+        hand = "everyday" if text in ("m", "n", "s") else "connected"
+        if text in ("o", "ô", "ö"):
+            hand = "anglaise"
+        return hand, CursiveOptions(width=1.055, slant=0.04, variation=0.76)
+    return "connected", OPTIONS
+
+
+def match_height(stroke, high, *, entry=False):
+    """Ease into the common join height along the first or last 0.22 em."""
+    if entry:
+        stroke.reverse()
+    difference = (0.84 if high else 0.09) * 0.42 * EM - stroke[-1][1]
+    arc = 0
+    for i in range(len(stroke) - 1, -1, -1):
+        x, y = stroke[i]
+        weight = max(0, 1 - arc / (EM * 0.22))
+        stroke[i] = x, y + difference * weight**2 * (3 - 2 * weight)
+        if i == 0 or weight == 0:
+            break
+        arc += ((x - stroke[i - 1][0]) ** 2 + (y - stroke[i - 1][1]) ** 2) ** 0.5
+    if entry:
+        stroke.reverse()
+
+
 def source(name, text):
     # A preceding l or o supplies the actual tangent and join height. A
     # following l reveals the advance and separates delayed marks from extra
     # body strokes, including the second half of x and detached capitals.
+    variant = name.split(".")[-1]
+    if variant in STYLES:
+        name = name.rsplit(".", 1)[0]
+    hand, options = model(text, variant)
     prefix = ""
     if text in LOWER and not name.endswith(".initial"):
         prefix = "o" if name.endswith(".high") else "l"
     style = FrenchStyle(
         ornate_capitals="always" if name.endswith(".ornate") else "never"
     )
-    points = layout_text(prefix + text + "l", options=OPTIONS, style=style)
+    # The l of a new li ligature must keep the same stem as the existing l.
+    seed = ord(text[0]) + (101 if variant == "open" else 0)
+    points = layout_text(
+        prefix + text + "l", seed=seed, options=options, style=style, hand=hand
+    )
     begin, end = len(prefix), len(prefix) + len(text)
     first = next(j for j, p in enumerate(points) if p.letter == begin)
     last = next(j for j, p in enumerate(points) if p.letter == end)
@@ -86,19 +134,12 @@ def source(name, text):
             elif not spans:
                 spans.append([xy(points[j - 1])])
             spans[-1].append(xy(p))
-        # Standardize the two exit heights over a short trailing arc. Both
-        # outlines and gestures use the same path, even after a capital.
-        if connected and index == end - 1:
-            tail = bodies[-1]
-            difference = (0.84 if ch in HIGH else 0.09) * 0.42 * EM - tail[-1][1]
-            arc = 0
-            for i in range(len(tail) - 1, -1, -1):
-                x, y = tail[i]
-                weight = max(0, 1 - arc / (EM * 0.22))
-                tail[i] = x, y + difference * weight**2 * (3 - 2 * weight)
-                if i == 0 or weight == 0:
-                    break
-                arc += ((x - tail[i - 1][0]) ** 2 + (y - tail[i - 1][1]) ** 2) ** 0.5
+        if prefix and index == begin:
+            match_height(bodies[0], prefix == "o", entry=True)
+        if connected:
+            match_height(bodies[-1], ch in HIGH)
+        if index > begin:
+            match_height(bodies[0], False, entry=True)
         # Mark strokes consist of straight segments. Keep the corners of
         # circumflexes and cedillas when recovering their original anchors.
         segments = []
@@ -145,6 +186,13 @@ def features():
         group([c for c in UPPER if c != "X"], ".ornate"),
     )
     capitals = combined(group(UPPER), group(UPPER, ".ornate"))
+    sets = []
+    for variant, tag in STYLES.items():
+        targets = " ".join(f"{name}.{variant}" for name in BASES)
+        sets.append(
+            f"feature {tag} {{ sub [{' '.join(BASES)}] by [{targets}]; }} {tag};"
+        )
+    stems = " ".join(name for name, text in GLYPHS.items() if text == "t")
     return f"""
         languagesystem DFLT dflt;
         languagesystem latn dflt;
@@ -159,9 +207,10 @@ def features():
                 sub {group(ROUND)}' by {group(ROUND, ".initial")};
             }} InitialRound;
         }} calt;
+        {" ".join(sets)}
         feature kern {{
-            pos t space 64;
-            pos [t t.high] {capitals} 132;
+            pos [{stems}] space 64;
+            pos [{stems}] {capitals} 132;
         }} kern;
     """
 
@@ -185,6 +234,7 @@ def outline(paths):
 
 def build():
     outlines, metrics = {}, {}
+    assert len(GLYPHS) - 1 <= 512
     table = bytearray(pack(">HH", 2, len(GLYPHS) - 1))
     for gid, (name, text) in enumerate(GLYPHS.items()):
         if text == "":

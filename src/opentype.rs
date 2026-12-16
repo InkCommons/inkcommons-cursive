@@ -33,9 +33,57 @@ pub struct Run {
     pub points: Vec<PenPoint>,
 }
 
+/// The study font supplies two alternate sets for its lowercase letters.
+/// The mixed mode uses only the prefix, so appending text keeps prior choices.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LetterForms {
+    #[default]
+    Regular,
+    Compact,
+    Open,
+    Mixed {
+        seed: u32,
+    },
+}
+
+impl LetterForms {
+    fn choose(self, position: usize, ch: char, previous: Option<(char, u32)>) -> u32 {
+        match self {
+            Self::Regular => 0,
+            Self::Compact => 1,
+            Self::Open => 2,
+            Self::Mixed { seed } => {
+                // Use a composed character index, independent of byte length,
+                // variation in glyph count and the timing of secondary strokes.
+                let mut x = (position as u32).wrapping_mul(0x9e3779b9);
+                if previous.is_some() {
+                    x = x.wrapping_add(seed);
+                }
+                x = (x ^ (x >> 16)).wrapping_mul(0x85ebca6b);
+                x = (x ^ (x >> 13)).wrapping_mul(0xc2b2ae35);
+                x ^= x >> 16;
+                if let Some((last, choice)) = previous {
+                    if last == 'l' && ch == 'i' {
+                        return choice;
+                    }
+                    if letters::base(last) == letters::base(ch) {
+                        return (choice + 1 + (x & 1)) % 3;
+                    }
+                    x % 3
+                } else {
+                    // Cycle the first lowercase form so even a one-letter
+                    // sample visibly changes when advancing to the next seed.
+                    (x % 3 + seed % 3) % 3
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
     pub ligatures: bool,
+    pub letter_forms: LetterForms,
     pub ornate_capitals: OrnateCapitals,
     pub defer_marks: bool,
     pub speed: f64,
@@ -46,6 +94,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             ligatures: true,
+            letter_forms: LetterForms::Regular,
             ornate_capitals: OrnateCapitals::Sentence,
             defer_marks: true,
             speed: 1.,
@@ -188,6 +237,7 @@ impl GestureFont {
         let mut chars = Vec::new();
         let mut buf = Buffer::new();
         let mut context = CapitalContext::Sentence;
+        let mut previous = None;
         let mut features = vec![Feature::new(
             Tag::new(b"liga"),
             settings.ligatures as u32,
@@ -202,9 +252,21 @@ impl GestureFont {
                 ch = composed;
             }
             let index = i as u32;
-            if ch.is_uppercase() && settings.ornate_capitals.applies(context) {
+            let tag = if ch.is_lowercase() {
+                let choice = settings.letter_forms.choose(chars.len(), ch, previous);
+                previous = Some((ch, choice));
+                match choice {
+                    1 => Some(b"ss02"),
+                    2 => Some(b"ss03"),
+                    _ => None,
+                }
+            } else {
+                previous = None;
+                (ch.is_uppercase() && settings.ornate_capitals.applies(context)).then_some(b"ss01")
+            };
+            if let Some(tag) = tag {
                 features.push(Feature {
-                    tag: Tag::new(b"ss01"),
+                    tag: Tag::new(tag),
                     value: 1,
                     start: index,
                     end: index + 1,

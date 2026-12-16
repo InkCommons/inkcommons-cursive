@@ -5,7 +5,7 @@ const {pathToFileURL} = require('node:url');
 const {chromium} = require('playwright');
 
 async function check(browser) {
-  const page = await browser.newPage({viewport: {width: 1100, height: 900}, reducedMotion: 'reduce'});
+  const page = await browser.newPage({viewport: {width: 1100, height: 980}, reducedMotion: 'reduce'});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message.slice(0, 200)));
   page.on('request', request => {
@@ -19,6 +19,31 @@ async function check(browser) {
   assert.equal(await page.textContent('#count'), '10 glyphs');
   assert.equal(await page.textContent('#strokes'), '2 strokes');
   await page.screenshot({path: path.join(dir, 'preview.png'), fullPage: true});
+
+  const first = await labels('glyphs');
+  const ink = () => page.locator('#ink').evaluate(canvas => canvas.toDataURL());
+  const initial = await ink();
+  await input.fill('InkCommons écrit.');
+  assert.deepEqual((await labels('glyphs')).slice(0, first.length), first);
+  await input.fill('InkCommons');
+  await page.click('#next');
+  assert.notDeepEqual(await labels('glyphs'), first);
+  assert(initial !== await ink());
+  await page.fill('#seed', '1');
+  await page.locator('#seed').press('Enter');
+  assert.deepEqual(await labels('glyphs'), first);
+  assert(initial === await ink());
+  await page.selectOption('#examples', 'mille millimètres');
+  const samples = new Set();
+  for (const style of ['Regular', 'Compact', 'Open', 'Mixed']) {
+    await page.getByText(style, {exact: true}).click();
+    assert.equal(await page.isDisabled('#next'), style !== 'Mixed');
+    samples.add(await ink());
+    const glyphs = await labels('glyphs');
+    assert.equal(glyphs[2] !== glyphs[3], style === 'Mixed');
+    await page.locator('#ink').screenshot({path: path.join(dir, style.toLowerCase() + '.png')});
+  }
+  assert.equal(samples.size, 4);
 
   await page.selectOption('#examples', 'ChatGPT répond.');
   const sentence = await labels('glyphs');

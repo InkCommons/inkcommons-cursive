@@ -1,7 +1,7 @@
 #![cfg(feature = "opentype")]
 
 use inkcommons_cursive::{
-    opentype::{Error, GestureFont, Run, Settings},
+    opentype::{Error, GestureFont, LetterForms, Run, Settings},
     Crossbar, Writer,
 };
 
@@ -215,18 +215,37 @@ fn joins_preserve_height_and_continuity() {
     assert_eq!(strokes(&plan("InkCommons", true, true)), [0, 3]);
     let font = GestureFont::new(FONT).unwrap();
     let alphabet = "abcdefghijklmnopqrstuvwxyzàâäçéèêëîïôöùûüÿæœ";
-    for a in alphabet.chars() {
-        for b in alphabet.chars() {
-            let text = format!("{a}{b}");
-            let run = font.layout(&text, Settings::default()).unwrap();
-            let at = run.points.iter().position(|p| p.letter == 1).unwrap();
-            assert_eq!(run.points[at].pen_down, u8::from(a != 'q'), "{text}");
-            if a != 'q' {
-                let height = if "obvwôö".contains(a) { 0.84 } else { 0.09 };
-                assert!(
-                    (run.points[at - 1].y + 0.42 * height).abs() < 0.001,
-                    "{text}"
+    for letter_forms in [
+        LetterForms::Regular,
+        LetterForms::Compact,
+        LetterForms::Open,
+        LetterForms::Mixed { seed: 1 },
+    ] {
+        for a in alphabet.chars() {
+            for b in alphabet.chars() {
+                let text = format!("{a}{b}");
+                let run = font
+                    .layout(
+                        &text,
+                        Settings {
+                            letter_forms,
+                            ..Settings::default()
+                        },
+                    )
+                    .unwrap();
+                let at = run.points.iter().position(|p| p.letter == 1).unwrap();
+                assert_eq!(
+                    run.points[at].pen_down,
+                    u8::from(a != 'q'),
+                    "{text} {letter_forms:?}"
                 );
+                if a != 'q' {
+                    let height = if "obvwôö".contains(a) { 0.84 } else { 0.09 };
+                    assert!(
+                        (run.points[at - 1].y + 0.42 * height).abs() < 0.001,
+                        "{text} {letter_forms:?}"
+                    );
+                }
             }
         }
     }
@@ -279,4 +298,102 @@ fn marks_follow_their_letter_and_precede_punctuation() {
             .iter()
             .any(|p| ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)).abs() > 0.002));
     }
+}
+
+#[test]
+fn mixed_forms_vary_doubles_without_rewriting_the_prefix() {
+    let font = GestureFont::new(FONT).unwrap();
+    let mixed = |text, seed| {
+        font.layout(
+            text,
+            Settings {
+                letter_forms: LetterForms::Mixed { seed },
+                ..Settings::default()
+            },
+        )
+        .unwrap()
+    };
+    let same_path = |a: &Run, b: &Run| {
+        assert!(a
+            .points
+            .iter()
+            .map(|p| (p.x, p.y, p.pressure, p.time_ms))
+            .eq(b.points.iter().map(|p| (p.x, p.y, p.pressure, p.time_ms))));
+    };
+    let a = mixed("InkCommons", 1);
+    assert_eq!(strokes(&a), [0, 3]);
+    same_path(&a, &mixed("InkCommons", 1));
+    assert_ne!(a.glyphs, mixed("InkCommons", 2).glyphs);
+    same_path(
+        &mixed("été mille", 17),
+        &mixed("e\u{301}te\u{301} mille", 17),
+    );
+    for text in ["m", "Un", "À l"] {
+        for seed in 0..6 {
+            assert_ne!(mixed(text, seed).glyphs, mixed(text, seed + 1).glyphs);
+        }
+    }
+    for seed in [0, 1, 2, 17, 9999, u32::MAX] {
+        let run = mixed("mmmm", seed);
+        assert!(run.glyphs.windows(2).all(|p| p[0].glyph != p[1].glyph));
+        let short = mixed("InkComm", seed);
+        let full = mixed("InkCommons", seed);
+        assert!(full.glyphs.starts_with(&short.glyphs));
+        // Pressure can evolve as the pen continues, but the written path stays put.
+        assert!(short.points.iter().map(|p| (p.x, p.y)).eq(full
+            .points
+            .iter()
+            .take_while(|p| p.letter < 7)
+            .map(|p| (p.x, p.y))));
+    }
+}
+
+#[test]
+fn stylistic_sets_keep_ligatures_marks_and_ascenders() {
+    let font = GestureFont::new(FONT).unwrap();
+    let mut advances = Vec::new();
+    for letter_forms in [
+        LetterForms::Regular,
+        LetterForms::Compact,
+        LetterForms::Open,
+        LetterForms::Mixed { seed: 1 },
+    ] {
+        let make = |text: &str| {
+            font.layout(
+                text,
+                Settings {
+                    letter_forms,
+                    ..Settings::default()
+                },
+            )
+            .unwrap()
+        };
+        advances.push(make("m").glyphs[0].advance);
+        for prefix in ["l", "ol"] {
+            let first = make(prefix);
+            let word = make(&format!("{prefix}it"));
+            let count = prefix.len() as u32;
+            assert_eq!(word.glyphs.len(), prefix.len() + 1);
+            assert_eq!(strokes(&word), [0, count, count + 1]);
+            assert!(first.points.iter().map(|p| (p.x, p.y)).eq(word
+                .points
+                .iter()
+                .take_while(|p| p.letter < count)
+                .map(|p| (p.x, p.y))));
+        }
+        let bare = make("l");
+        let mut upper = bare.points.iter().filter(|p| p.y < -0.85).map(|p| p.x);
+        let first = upper.next().unwrap();
+        let (left, right) = upper.fold((first, first), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        assert!(right - left > 0.13, "Missing l loop in {letter_forms:?}");
+        assert_eq!(
+            strokes(&make("À Noël, Léa écrit.")),
+            strokes(&plan("À Noël, Léa écrit.", true, true))
+        );
+        assert!(make(&"m".repeat(128))
+            .points
+            .iter()
+            .all(|p| p.pressure.is_finite() && p.time_ms.is_finite()));
+    }
+    assert!(advances[1] < advances[0] && advances[0] < advances[2]);
 }

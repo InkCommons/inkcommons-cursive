@@ -1,5 +1,5 @@
 //! Small single-threaded bridge for the offline study. Only the fixture font is loaded.
-use inkcommons_cursive::opentype::{GestureFont, Settings};
+use inkcommons_cursive::opentype::{GestureFont, LetterForms, Settings};
 use inkcommons_cursive::OrnateCapitals;
 use std::cell::RefCell;
 
@@ -29,7 +29,14 @@ pub fn glyph_count() -> usize {
 }
 
 #[no_mangle]
-pub fn write(len: usize, ligatures: bool, defer_marks: bool, capitals: u32) -> usize {
+pub fn write(
+    len: usize,
+    ligatures: bool,
+    defer_marks: bool,
+    capitals: u32,
+    forms: u32,
+    seed: u32,
+) -> usize {
     POINTS.with_borrow_mut(Vec::clear);
     GLYPHS.with_borrow_mut(Vec::clear);
     INPUT
@@ -37,6 +44,13 @@ pub fn write(len: usize, ligatures: bool, defer_marks: bool, capitals: u32) -> u
             let text = std::str::from_utf8(buf.get(..len)?).ok()?;
             let settings = Settings {
                 ligatures,
+                letter_forms: match forms {
+                    0 => LetterForms::Regular,
+                    1 => LetterForms::Compact,
+                    2 => LetterForms::Open,
+                    3 => LetterForms::Mixed { seed },
+                    _ => return None,
+                },
                 ornate_capitals: OrnateCapitals::from_id(capitals)?,
                 defer_marks,
                 ..Default::default()
