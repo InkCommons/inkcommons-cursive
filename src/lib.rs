@@ -3,7 +3,10 @@
 #[cfg(feature = "multiscript")]
 mod scripts;
 #[cfg(feature = "multiscript")]
-pub use scripts::{inkcommons_layout_page_v1, layout_page, Flow, PageOptions, PageOptionsV1};
+pub use scripts::{
+    inkcommons_layout_page_v1, inkcommons_layout_page_v2, layout_page, Flow, PageOptions,
+    PageOptionsV1, PageOptionsV2,
+};
 mod capitals;
 pub use capitals::{CapitalContext, OrnateCapitals};
 mod hands;
