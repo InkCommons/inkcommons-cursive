@@ -1,7 +1,8 @@
 //! French cursive model. Coordinates are in body heights, positive upwards.
 //! Each main path starts at the preceding exit, in the new letter's frame.
 //! The last anchor sets the next origin. No blank advance between letters.
-use crate::FrenchHand::{self, *};
+use crate::school::{EForm, LeadIn, LetterForms, RForm, SForm, ZForm};
+use crate::FrenchHand::*;
 
 pub(crate) type Point = (f64, f64);
 
@@ -16,13 +17,35 @@ pub(crate) struct Glyph {
 }
 
 impl Glyph {
+    fn final_path(&mut self) -> &mut Vec<Cubic> {
+        self.extra
+            .last_mut()
+            .map_or(&mut self.path, |(_, path)| path)
+    }
+
+    pub(crate) fn end(&self) -> Point {
+        self.extra
+            .last()
+            .map_or(&self.path, |(_, path)| path)
+            .last()
+            .unwrap()
+            .2
+    }
+
+    fn mid_height_exit(&mut self) {
+        let (x, y) = self.end();
+        let delta = 0.5 - y;
+        self.final_path().push(Cubic(
+            (x + 0.10, y + delta * 0.25),
+            (x + 0.26, 0.5 - delta * 0.35),
+            (x + 0.34, 0.5),
+        ));
+    }
+
     // End the preceding stroke on the left edge of the next bowl. The
     // restart is still at the upper right, with no ink across the lift.
     pub(crate) fn exit_to_round(&mut self, high: bool) {
-        let path = self
-            .extra
-            .last_mut()
-            .map_or(&mut self.path, |(_, path)| path);
+        let path = self.final_path();
         let Some(&Cubic(_, (u, v), (x, y))) = path.last() else {
             return;
         };
@@ -75,7 +98,7 @@ pub(crate) fn high(ch: char) -> bool {
 }
 
 pub(crate) fn glyph(
-    hand: FrenchHand,
+    forms: &LetterForms,
     ch: char,
     joined: bool,
     from_high: bool,
@@ -83,8 +106,24 @@ pub(crate) fn glyph(
     o_height: f64,
     rhythm: f64,
 ) -> Option<Glyph> {
+    let hand = forms.hand;
+    let school = forms.school.as_ref();
     let letter = base(ch);
-    let mut start = (0., 0.);
+    let ruling = school.and_then(|s| s.proportions);
+    let eyelets = school.is_some_and(|s| s.eyelets);
+    let mid = school.is_some_and(|s| s.mid_height_joins);
+    let entry = school.map_or(LeadIn::Baseline, |s| {
+        if s.no_lead_in_before.contains(letter) {
+            LeadIn::None
+        } else {
+            s.lead_in
+        }
+    });
+    let direct = !joined && entry == LeadIn::None;
+    let approach = joined || (school.is_some() && !direct);
+    let mut start = (0., if entry == LeadIn::MidHeight { 0.5 } else { 0. });
+    let mut advance = None;
+    let mut extend = true;
     let mut path = Vec::new();
     let mut second = None;
     let mut marks = Vec::new();
@@ -107,10 +146,12 @@ pub(crate) fn glyph(
         c(0.06, 1.0, 0.06, 0., 0.73, 0.);
         c(1.40, 0., 1.40, 1., 0.73, 1.);
     } else if round(ch) {
-        if !joined {
+        if !approach {
             start = (0.98, 0.86);
         } else if from_high {
             c(0.26, 0.81, 0.62, 1.15, 0.98, 0.86);
+        } else if mid {
+            c(0.32, 0.95, 0.65, 1.12, 0.98, 0.86);
         } else {
             c(0.33, 0.30, 0.30, 0.98, 0.78, 0.98);
             c(0.86, 0.98, 0.93, 0.94, 0.98, 0.86);
@@ -130,7 +171,40 @@ pub(crate) fn glyph(
     }
     // A rising loop crosses its downstroke above the body of the letter.
     if matches!(letter, 'l' | 'k' | 'b' | 'h' | 'f') {
+        let height = ruling.map_or(2.75, |p| p.upper_height);
         match hand {
+            _ if school.is_some_and(|s| !s.upper_loops) => {
+                if direct {
+                    start = (0.55, height);
+                } else {
+                    c(
+                        0.30,
+                        if from_high { 0.86 } else { 0.46 },
+                        0.55,
+                        0.75,
+                        0.55,
+                        1.,
+                    );
+                    c(0.55, 1., 0.55, height, 0.55, height);
+                }
+                c(0.55, height * 0.7, 0.55, 0.60, 0.55, 0.26);
+            }
+            _ if ruling.is_some() || school.is_some_and(|s| s.broken_upper_loops) => {
+                let broken = letter != 'k' && school.unwrap().broken_upper_loops;
+                if direct {
+                    start = (0.55, 1.);
+                } else if broken {
+                    c(0.20, 0.68, 0.31, 0.98, 0.55, 1.);
+                }
+                let rise = height - 1.;
+                let first = if broken || direct {
+                    (0.88, 1. + rise * 0.55)
+                } else {
+                    (0.53, if from_high { 0.93 } else { 0.55 })
+                };
+                c(first.0, first.1, 1.36, height, 0.82, height);
+                c(0.51, height, 0.55, 1. + rise * 0.48, 0.55, 0.26);
+            }
             Everyday => {
                 c(
                     0.43,
@@ -169,7 +243,10 @@ pub(crate) fn glyph(
                 c(0.46, 2.74, 0.53, 0.69, 0.55, 0.26);
             }
             _ => {
-                if from_high {
+                if direct {
+                    start = (0.54, 1.);
+                    c(0.80, 1.35, 1.18, 1.89, 1.14, 2.50);
+                } else if from_high {
                     c(0.53, 0.93, 1.18, 1.89, 1.14, 2.50);
                 } else {
                     c(0.54, 0.55, 1.18, 1.86, 1.14, 2.50);
@@ -189,11 +266,44 @@ pub(crate) fn glyph(
         c(x, -0.24, x + 0.65, -0.03, x + 0.66, 0.97);
         c(x + 0.70, 0.83, x + 0.83, 0.81, x + 1.01, 0.77);
     };
+    let depth = ruling.map_or(1.63, |p| p.lower_depth);
     let descend = |c: &mut dyn FnMut(f64, f64, f64, f64, f64, f64), x: f64| {
+        if let Some(s) = school.filter(|s| !s.lower_loops) {
+            let hooked = s.lower_hook;
+            let stem = if hooked { -depth * 0.70 } else { -depth };
+            c(x, 0.34, x, stem * 0.5, x, stem);
+            if hooked {
+                c(x, -depth, x - 0.31, -depth, x - 0.52, -depth);
+            }
+            if !terminal && !s.no_join_after.contains(letter) {
+                if hooked {
+                    c(x - 0.31, -depth, x, -depth, x, stem);
+                }
+                c(x, stem * 0.5, x, -0.22, x, 0.);
+                c(x + 0.13, 0., x + 0.27, 0.02, x + 0.39, 0.09);
+            }
+            return;
+        }
+        if ruling.is_some() {
+            c(x, 0.11, x, -depth, x - 0.34, -depth);
+            c(x - 0.99, -depth, x - 0.40, -depth * 0.34, x + 0.39, 0.09);
+            return;
+        }
         c(x, 0.11, x + 0.03, -1.03, x - 0.09, -1.42);
         c(x - 0.26, -1.97, x - 0.91, -1.56, x - 0.45, -0.90);
         c(x - 0.27, -0.62, x + 0.12, -0.19, x + 0.39, 0.09);
     };
+    if let Some(s) = school.filter(|s| !s.lower_loops) {
+        if matches!(letter, 'g' | 'j' | 'y' | 'f') && (terminal || s.no_join_after.contains(letter))
+        {
+            advance = Some(match letter {
+                'j' => 0.65,
+                'f' => 0.90,
+                _ => 1.28,
+            });
+            extend = false;
+        }
+    }
     match letter {
         'I' if hand == Everyday => {
             start = (0.02, 2.03);
@@ -531,7 +641,11 @@ pub(crate) fn glyph(
         'm' | 'n' | 'h' => {
             let mut x = if letter == 'h' { 0.55 } else { 0.49 };
             if letter != 'h' {
-                if from_high {
+                if direct {
+                    start = (x, 0.98);
+                } else if mid {
+                    c(0.17, 0.76, x, 1.24, x, 0.69);
+                } else if from_high {
                     c(0.14, o_height + 0.03, x + 0.04, 1.18, x, 0.69);
                 } else {
                     c(0.18, 0.32, 0.21, 0.96, 0.37, 0.97);
@@ -575,6 +689,13 @@ pub(crate) fn glyph(
             }
             turn(&mut c, x);
         }
+        'k' if school.is_some_and(|s| !s.upper_loops) => {
+            c(0.55, 0.15, 0.55, 0.08, 0.55, 0.);
+            c(0.55, 0.15, 0.55, 0.32, 0.55, 0.45);
+            c(0.75, 0.63, 0.94, 0.81, 1.14, 1.);
+            c(0.99, 0.86, 0.84, 0.72, 0.69, 0.58);
+            c(0.95, 0.18, 1.03, -0.19, 1.43, 0.12);
+        }
         'k' => {
             c(0.55, 0.13, 0.55, 0.04, 0.55, 0.);
             c(0.55, 0.54, 0.77, 1.02, 1.08, 1.00);
@@ -582,17 +703,36 @@ pub(crate) fn glyph(
             c(1.20, 0.53, 1.01, -0.23, 1.57, 0.09);
         }
         'l' => turn(&mut c, 0.55),
-        'b' if hand == Ecole => open_hook(&mut c, 0.55),
+        'b' if school.is_some_and(|s| !s.upper_loops && !s.eyelets) => {
+            c(0.55, 0.14, 0.55, 0.06, 0.55, 0.);
+            c(0.55, 1.27, 1.29, 1.30, 1.26, 0.57);
+            c(1.24, 0.13, 0.89, 0., 0.55, 0.);
+            c(0.90, 0., 1.29, 0., 1.52, 0.17);
+        }
+        'b' if school.is_some() && !eyelets => open_hook(&mut c, 0.55),
         'b' => {
             c(0.55, -0.32, 1.27, 0.17, 1.17, 0.88);
             c(1.14, 1.15, 0.80, 0.69, 1.45, 0.84);
+        }
+        'f' if school.is_some_and(|s| !s.lower_loops) => {
+            c(0.55, 0., 0.55, -depth * 0.5, 0.55, -depth);
+            if advance.is_none() {
+                c(0.55, -depth * 0.5, 0.55, -0.12, 0.55, 0.);
+                c(0.71, -0.04, 0.89, -0.04, 1.09, 0.09);
+            }
+            marks.push(((0.18, 1.), (0.95, 1.)));
+        }
+        'f' if ruling.is_some() => {
+            c(0.55, -depth * 0.6, 0.55, -depth, 0.80, -depth);
+            c(1.28, -depth, 1.07, -0.27, 0.55, 0.);
+            c(0.71, -0.04, 0.89, -0.04, 1.09, 0.09);
         }
         'f' => {
             c(0.55, -0.84, 0.45, -2.16, 0.92, -1.49);
             c(1.21, -1.02, 0.92, -0.26, 0.55, 0.);
             c(0.71, -0.04, 0.89, -0.04, 1.09, 0.09);
         }
-        'o' if hand == Ecole => {
+        'o' if school.is_some() => {
             c(1.05, 0.78, 1.19, o_height + 0.02, 1.36, o_height);
         }
         'o' if hand == Ronde => {
@@ -619,7 +759,11 @@ pub(crate) fn glyph(
         }
         'a' | 'd' => {
             if letter == 'd' {
-                c(0.99, 1.07, 1.03, 1.74, 1.02, 1.94);
+                if let Some(p) = ruling {
+                    c(1.01, 1., 1.01, p.d_height, 1.01, p.d_height);
+                } else {
+                    c(0.99, 1.07, 1.03, 1.74, 1.02, 1.94);
+                }
             }
             c(1.01, 0.67, 1.00, 0.56, 1.01, 0.26);
             turn(&mut c, 1.01);
@@ -629,10 +773,10 @@ pub(crate) fn glyph(
             c(-0.06, -2.36, -1.67, -1.99, -0.75, -1.37);
             c(-0.21, -1.02, 0.82, -0.25, 1.38, 0.12);
         }
-        'q' if hand == Ecole => {
+        'q' if school.is_some() => {
             // Return along the stem to carry on into u without a lift.
             c(1.01, 0.71, 1.01, 0.35, 1.01, -0.16);
-            c(1.01, -0.65, 1.01, -1.14, 1.01, -1.63);
+            c(1.01, -0.65, 1.01, -1.14, 1.01, -depth);
             if !terminal {
                 c(1.01, -1.14, 1.01, -0.65, 1.01, -0.16);
                 c(1.01, 0.08, 1.22, -0.06, 1.40, 0.09);
@@ -652,8 +796,28 @@ pub(crate) fn glyph(
                 marks.push(((0.71, -0.33), (0.44, -0.52)));
             }
         }
+        'e' if school.is_some_and(|s| s.e_form == EForm::Broken) => {
+            if direct {
+                start = (0.24, 0.52);
+            } else {
+                c(
+                    0.08,
+                    if from_high { 0.67 } else { 0.49 },
+                    0.18,
+                    0.52,
+                    0.24,
+                    0.52,
+                );
+            }
+            c(0.50, 0.52, 0.88, 0.54, 0.82, 0.82);
+            c(0.76, 1.13, 0.24, 1., 0.24, 0.52);
+            c(0.24, 0.04, 0.59, -0.12, 0.98, 0.12);
+        }
         'e' => {
-            if from_high && hand == Ecole {
+            if direct {
+                start = (0.21, 0.52);
+                c(0.45, 0.55, 0.77, 0.65, 0.67, 0.87);
+            } else if from_high && school.is_some() {
                 c(0.18, 0.70, 0.21, 0.57, 0.43, 0.57);
                 c(0.62, 0.57, 0.74, 0.71, 0.67, 0.87);
             } else if from_high {
@@ -665,8 +829,16 @@ pub(crate) fn glyph(
             c(0.34, -0.03, 0.59, -0.10, 0.91, 0.09);
         }
         'i' | 'j' | 'u' | 't' | 'y' | 'v' | 'w' => {
-            let top = if letter == 't' { 1.94 } else { 0.98 };
-            if hand == Ecole && matches!(letter, 'v' | 'w') {
+            let top = if letter == 't' {
+                ruling.map_or(1.94, |p| p.t_height)
+            } else {
+                0.98
+            };
+            if direct {
+                start = (0.43, top);
+            } else if mid && matches!(letter, 'v' | 'w') {
+                c(0.15, 0.84, 0.43, 1.24, 0.43, 0.85);
+            } else if school.is_some() && matches!(letter, 'v' | 'w') {
                 c(
                     0.18,
                     if from_high { 0.80 } else { 0.36 },
@@ -676,6 +848,8 @@ pub(crate) fn glyph(
                     0.98,
                 );
                 c(0.43, 0.98, 0.43, 0.92, 0.43, 0.85);
+            } else if mid {
+                c(0.18, 0.72, 0.37, top - 0.22, 0.43, top);
             } else if from_high {
                 c(0.24, 0.84, 0.36, top - 0.03, 0.43, top);
             } else {
@@ -695,7 +869,7 @@ pub(crate) fn glyph(
                 'y' => descend(&mut c, 1.10),
                 'v' | 'w' => {
                     let x = if letter == 'w' { 1.10 } else { 0.43 };
-                    if hand == Ecole {
+                    if school.is_some() && !eyelets {
                         open_hook(&mut c, x);
                     } else {
                         c(x, -0.26, x + 0.69, 0.01, x + 0.63, 0.91);
@@ -706,21 +880,41 @@ pub(crate) fn glyph(
                 _ => turn(&mut c, 0.43),
             }
             if matches!(ch, 'i' | 'j') {
-                marks.push(((0.43, 1.54), (0.42, 1.49)));
+                let dot = ruling.map_or(1.54, |p| (p.upper_height + 1.) / 2.);
+                marks.push(((0.43, dot), (0.42, dot - 0.05)));
             } else if ch == 't' {
                 marks.push(((0.06, 1.12), (0.86, 1.18)));
             }
         }
-        'r' if hand == Ecole => {
-            c(
-                0.20,
-                if from_high { 0.78 } else { 0.32 },
-                0.35,
-                0.72,
-                0.38,
-                1.07,
-            );
-            c(0.42, 0.84, 0.62, 0.97, 0.76, 0.97);
+        'r' if school.is_some_and(|s| s.r_form == RForm::Script) => {
+            if direct {
+                start = (0.36, 1.);
+            } else {
+                c(0.22, 0.66, 0.33, 0.84, 0.36, 1.);
+            }
+            c(0.36, 0.66, 0.36, 0.34, 0.36, 0.);
+            c(0.36, 0.57, 0.54, 1.06, 1.02, 0.97);
+            extend = false;
+        }
+        'r' if school.is_some() => {
+            if direct {
+                start = (0.38, 1.07);
+            } else {
+                c(
+                    0.20,
+                    if from_high { 0.78 } else { 0.32 },
+                    0.35,
+                    0.72,
+                    0.38,
+                    1.07,
+                );
+            }
+            if eyelets {
+                c(0.44, 1.40, 0.06, 1.06, 0.36, 0.91);
+                c(0.50, 0.84, 0.62, 0.97, 0.76, 0.97);
+            } else {
+                c(0.42, 0.84, 0.62, 0.97, 0.76, 0.97);
+            }
             c(0.96, 0.97, 0.93, 0.67, 0.93, 0.26);
             turn(&mut c, 0.93);
         }
@@ -737,18 +931,35 @@ pub(crate) fn glyph(
             c(0.81, 0.72, 0.78, 0.43, 0.80, 0.26);
             turn(&mut c, 0.80);
         }
-        's' if hand == Ecole => {
-            c(
-                0.20,
-                if from_high { 0.81 } else { 0.33 },
-                0.48,
-                0.77,
-                0.54,
-                1.06,
-            );
+        's' if school.is_some_and(|s| s.s_form == SForm::Script) => {
+            if direct {
+                start = (0.85, 0.92);
+            } else {
+                c(0.16, 0.37, 0.42, 1.11, 0.85, 0.92);
+            }
+            c(0.37, 1.14, 0.09, 0.79, 0.55, 0.53);
+            c(1.07, 0.24, 0.78, -0.16, 0.21, 0.08);
+            c(0.54, -0.06, 0.88, 0., 1.12, 0.19);
+        }
+        's' if school.is_some() => {
+            if direct {
+                start = (0.54, 1.06);
+            } else {
+                c(
+                    0.20,
+                    if from_high { 0.81 } else { 0.33 },
+                    0.48,
+                    0.77,
+                    0.54,
+                    1.06,
+                );
+            }
+            if eyelets {
+                c(0.65, 1.38, 0.25, 1.10, 0.54, 0.92);
+            }
             c(0.56, 0.81, 0.94, 0.67, 0.92, 0.34);
             c(0.90, 0.05, 0.57, -0.07, 0.22, 0.07);
-            if !terminal {
+            if !terminal || school.unwrap().s_form == SForm::Closed {
                 c(0.49, -0.02, 0.90, -0.02, 1.12, 0.12);
             }
         }
@@ -809,20 +1020,42 @@ pub(crate) fn glyph(
             }
         }
         'p' => {
-            c(
-                0.24,
-                if from_high { 0.85 } else { 0.33 },
-                0.38,
-                0.82,
-                0.44,
-                1.0,
-            );
-            c(0.46, 0.58, 0.42, -1.27, 0.43, -1.62);
+            let top = if ruling.is_some() { 1.13 } else { 1. };
+            if direct {
+                start = (0.44, top);
+            } else {
+                c(
+                    0.24,
+                    if from_high { 0.85 } else { 0.33 },
+                    0.38,
+                    0.82,
+                    0.44,
+                    top,
+                );
+            }
+            if ruling.is_some() {
+                c(0.44, 0.58, 0.44, -depth * 0.75, 0.44, -depth);
+            } else {
+                c(0.46, 0.58, 0.42, -1.27, 0.43, -1.62);
+            }
             c(0.46, -0.40, 0.36, 1.02, 0.99, 0.98);
             c(1.26, 0.96, 1.15, 0.53, 1.15, 0.26);
             turn(&mut c, 1.15);
         }
+        'z' if school.is_some_and(|s| s.z_form == ZForm::Script) => {
+            if direct {
+                start = (0.20, 0.97);
+            } else {
+                c(0.12, 0.36, 0.18, 0.71, 0.20, 0.97);
+            }
+            c(0.44, 0.97, 0.68, 0.97, 0.94, 0.97);
+            c(0.69, 0.65, 0.44, 0.32, 0.20, 0.);
+            c(0.51, 0., 0.89, 0., 1.08, 0.12);
+        }
         'z' => {
+            if direct {
+                start = (0.22, 0.91);
+            }
             c(
                 0.34,
                 if from_high { 0.98 } else { 0.81 },
@@ -832,11 +1065,12 @@ pub(crate) fn glyph(
                 0.55,
             );
             c(0.82, 0.32, 0.58, 0.11, 0.39, 0.02);
-            c(1.52, 0.52, 1.02, -1.62, 0.34, -1.62);
-            c(-0.35, -1.62, 0.98, -0.18, 1.32, 0.09);
+            let bottom = ruling.map_or(-1.62, |p| -p.lower_depth);
+            c(1.52, 0.52, 1.02, bottom, 0.34, bottom);
+            c(-0.35, bottom, 0.98, -0.18, 1.32, 0.09);
         }
         'x' => {
-            if hand == Ecole {
+            if direct {
                 start = (0.19, 0.88);
                 c(0.32, 1.16, 0.78, 0.93, 0.78, 0.48);
             } else {
@@ -898,7 +1132,12 @@ pub(crate) fn glyph(
         _ => 0.,
     };
     accents(ch, center, up, &mut marks)?;
-    if terminal && !high(ch) && !matches!(letter, 'q' | 'x' | 'c' | 'C' | 's' | 'X' | 'A') {
+    if extend
+        && !(mid && ch.is_lowercase())
+        && terminal
+        && !high(ch)
+        && !matches!(letter, 'q' | 'x' | 'c' | 'C' | 's' | 'X' | 'A')
+    {
         let (x, y) = path.last()?.2;
         path.push(Cubic(
             (x + 0.14, y + 0.09),
@@ -906,13 +1145,22 @@ pub(crate) fn glyph(
             (x + 0.51, y + 0.30),
         ));
     }
-    Some(Glyph {
+    let mut glyph = Glyph {
         start,
         path,
         extra: second.into_iter().collect(),
-        advance: None,
+        advance,
         marks,
-    })
+    };
+    if mid
+        && ch.is_lowercase()
+        && advance.is_none()
+        && !(terminal
+            && (letter == 'q' || (letter == 's' && school.unwrap().s_form == SForm::DropFinalExit)))
+    {
+        glyph.mid_height_exit();
+    }
+    Some(glyph)
 }
 
 // Compose a decomposed accent before planning the pen path. Keep the

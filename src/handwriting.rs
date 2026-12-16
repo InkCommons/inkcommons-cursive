@@ -1,6 +1,7 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
 use crate::letters::{self, Cubic, Point};
-use crate::{FrenchHand, Writer};
+use crate::school::LetterForms;
+use crate::{FrenchHand, PressureContrast, SForm, SchoolFeatures, Writer};
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
 /// `pen_down == 0` is an explicit pen lift; pressure and timing are synthetic.
@@ -415,9 +416,55 @@ pub fn layout_french_with_marks(
     writer: &Writer,
     schedule: MarkSchedule,
 ) -> Result<Gesture, LayoutError> {
-    let mut ink = plan_latin(text, seed, options, style, hand, writer, schedule)?;
+    let mut ink = plan_latin(text, seed, options, style, &hand.into(), writer, schedule)?;
     dynamics(&mut ink.points, options, hand, *writer);
     Ok(ink)
+}
+
+/// Draw a customized French school hand with its recommended pen.
+pub fn layout_school(
+    text: &str,
+    seed: u64,
+    features: &SchoolFeatures,
+) -> Result<Vec<PenPoint>, LayoutError> {
+    layout_school_with_options(
+        text,
+        seed,
+        &features.pen(),
+        &FrenchStyle::default(),
+        features,
+    )
+}
+
+/// Draw a customized French school hand with explicit pen and style overrides.
+pub fn layout_school_with_options(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    features: &SchoolFeatures,
+) -> Result<Vec<PenPoint>, LayoutError> {
+    let forms = LetterForms {
+        hand: FrenchHand::Ecole,
+        school: Some(*features),
+    };
+    let writer = Writer::default();
+    let mut ink = plan_latin(
+        text,
+        seed,
+        options,
+        style,
+        &forms,
+        &writer,
+        MarkSchedule::default(),
+    )?;
+    let nib = if features.contrast == PressureContrast::Pointed {
+        FrenchHand::Anglaise
+    } else {
+        FrenchHand::Ecole
+    };
+    dynamics(&mut ink.points, options, nib, writer);
+    Ok(ink.points)
 }
 
 pub(crate) fn plan_latin(
@@ -425,11 +472,18 @@ pub(crate) fn plan_latin(
     seed: u64,
     options: &CursiveOptions,
     style: &FrenchStyle,
-    hand: FrenchHand,
+    forms: &LetterForms,
     writer: &Writer,
     schedule: MarkSchedule,
 ) -> Result<Gesture, LayoutError> {
-    if !writer.valid() || !options.valid() || !(0.40..=1.0).contains(&style.o_exit) {
+    let school = forms.school.as_ref();
+    if school
+        .and_then(|s| s.proportions)
+        .is_some_and(|p| !p.valid())
+        || !writer.valid()
+        || !options.valid()
+        || !(0.40..=1.0).contains(&style.o_exit)
+    {
         return Err(LayoutError::InvalidOptions);
     }
     if text.trim().is_empty() {
@@ -450,10 +504,9 @@ pub(crate) fn plan_latin(
     let mut marks = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
-    let school = hand == FrenchHand::Ecole;
-    let inherited = match (style.defer_marks, hand) {
+    let inherited = match (style.defer_marks, school) {
         (false, _) => MarkTiming::Letter,
-        (true, FrenchHand::Ecole) => MarkTiming::Word,
+        (true, Some(s)) if s.marks_after_word => MarkTiming::Word,
         (true, _) => MarkTiming::Lift,
     };
     let mut context = style.capital_context;
@@ -471,7 +524,9 @@ pub(crate) fn plan_latin(
     })
     .peekable();
     while let Some((index, ch)) = chars.next() {
-        let plain = ch.is_uppercase() && !style.ornate_capitals.applies(context);
+        let plain = ch.is_uppercase()
+            && (school.is_some_and(|s| s.print_capitals)
+                || !style.ornate_capitals.applies(context));
         context = context.after(ch);
         if matches!(ch, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
             let narrow = matches!(ch, '\u{202f}' | '\u{2009}');
@@ -506,19 +561,40 @@ pub(crate) fn plan_latin(
         let terminal = next.is_none_or(|n| !n.is_lowercase());
         // Decide lifts on the outgoing side so mark scheduling and the
         // next letter's entry always agree, even across a pen-up move.
-        let before_round = (style.lift_before_rounds || school) && next.is_some_and(letters::round);
-        let detached_exit = ch == 'X' || (ch == 'q' && !school);
+        let lift_rounds = style.lift_before_rounds || school.is_some_and(|s| s.lift_before_rounds);
+        let before_round = lift_rounds && next.is_some_and(letters::round);
+        let before_x = lift_rounds && school.is_some() && next == Some('x');
+        let detached_exit = ch == 'X'
+            || (ch == 'q' && school.is_none())
+            || school.is_some_and(|s| {
+                (!s.join_capitals && ch.is_uppercase())
+                    || s.no_join_after.contains(letters::base(ch))
+            });
         let joined = prev.is_some() && !ch.is_uppercase();
-        let high = joined && prev.is_some_and(letters::high);
+        let high = joined
+            && prev.is_some_and(letters::high)
+            && !school.is_some_and(|s| s.mid_height_joins);
         let rhythm = noise() * 0.055;
         let mut glyph = if plain {
-            letters::plain_capital(ch, terminal)
+            letters::plain_capital(ch, terminal || detached_exit)
         } else {
-            letters::glyph(hand, ch, joined, high, terminal, style.o_exit, rhythm)
+            letters::glyph(forms, ch, joined, high, terminal, style.o_exit, rhythm)
         }
         .ok_or(LayoutError::UnsupportedCharacter(ch))?;
-        if school && before_round && (ch.is_lowercase() || letters::base(ch) == 'C') {
-            glyph.exit_to_round(letters::high(ch));
+        if let Some(s) = school {
+            if before_round
+                && !detached_exit
+                && glyph.advance.is_none()
+                && (ch.is_lowercase() || letters::base(ch) == 'C')
+            {
+                if s.mid_height_joins {
+                    if s.no_lead_in_before.contains(letters::base(next.unwrap())) {
+                        glyph.advance = Some(glyph.end().0 - 0.26);
+                    }
+                } else {
+                    glyph.exit_to_round(letters::high(ch));
+                }
+            }
         }
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;
@@ -567,7 +643,11 @@ pub(crate) fn plan_latin(
         cursor = pen.last.0;
         // A terminal s ends on the left of its bowl. Advance past the
         // bowl before a space or a new capital.
-        if ch == 's' && terminal && matches!(hand, FrenchHand::Connected | FrenchHand::Ecole) {
+        if ch == 's'
+            && terminal
+            && (forms.hand == FrenchHand::Connected
+                || school.is_some_and(|s| s.s_form == SForm::DropFinalExit))
+        {
             cursor = frame.map((0.94, 0.)).0;
         }
         if let Some(width) = glyph.advance {
@@ -593,11 +673,8 @@ pub(crate) fn plan_latin(
                 timing,
             });
         }
-        let boundary = terminal
-            || glyph.advance.is_some()
-            || detached_exit
-            || before_round
-            || (school && next == Some('x'));
+        let boundary =
+            terminal || glyph.advance.is_some() || detached_exit || before_round || before_x;
         // A lift before a round letter, after q or before a capital does
         // not end a word. Keep word marks pending across these lifts.
         let word_end = next.is_none_or(|n| !n.is_alphabetic());

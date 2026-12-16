@@ -139,7 +139,7 @@ fn latin(units: &[Unit], seed: u64, settings: &PageOptions) -> Result<(Gesture, 
         seed,
         &settings.pen,
         &settings.style,
-        settings.hand,
+        &settings.hand.into(),
         &settings.writer,
         settings.marks,
     )?;

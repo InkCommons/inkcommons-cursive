@@ -1,5 +1,5 @@
 //! Named interpretations, not a calendar of mandatory handwriting changes.
-use crate::CursiveOptions;
+use crate::{CursiveOptions, SchoolFeatures};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
@@ -26,6 +26,11 @@ impl FrenchHand {
         })
     }
 
+    /// Editable traits of a school hand. Other writing traditions return None.
+    pub fn school_features(self) -> Option<SchoolFeatures> {
+        (self == Self::Ecole).then(SchoolFeatures::default)
+    }
+
     /// Pen settings can be edited independently of the actual letter forms.
     pub fn pen(self) -> CursiveOptions {
         let (width, slant, variation, speed, pressure_min, pressure_max) = match self {
@@ -34,7 +39,7 @@ impl FrenchHand {
             Self::Anglaise => (0.85, 0.50, 0.48, 0.87, 0.04, 0.98),
             Self::Ronde => (1.13, 0.0, 0.29, 0.79, 0.09, 1.0),
             Self::Manuscript => (0.83, 0.20, 1.02, 0.93, 0.07, 0.78),
-            Self::Ecole => (1.0, 0.04, 0.32, 0.92, 0.43, 0.70),
+            Self::Ecole => return self.school_features().unwrap().pen(),
         };
         CursiveOptions {
             width,
