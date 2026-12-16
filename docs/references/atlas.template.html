@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
+  />
+  <title>InkCommons · Handwriting atlas</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 1440px;
+      padding: 24px clamp(14px, 4vw, 70px);
+      background: #faf8f3;
+      color: #272522;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    header,
+    nav,
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 9px;
+    }
+    header,
+    .bar {
+      justify-content: space-between;
+    }
+    header {
+      border-bottom: 1px solid #bfb9ad;
+      padding-bottom: 14px;
+    }
+    strong {
+      font:
+        bold 24px Georgia,
+        serif;
+    }
+    small,
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .eyebrow,
+    strong span {
+      color: #983a26;
+    }
+    h1,
+    h2,
+    h3 {
+      font:
+        normal clamp(38px, 5vw, 68px) / 1.07 Georgia,
+        serif;
+      margin: 30px 0 10px;
+      letter-spacing: -0.03em;
+    }
+    h2 {
+      font-size: 27px;
+      margin: 12px 0 6px;
+    }
+    h3 {
+      font-size: 23px;
+      margin: 0;
+    }
+    p {
+      margin: 6px 0 14px;
+      max-width: 74ch;
+    }
+    button,
+    select,
+    input {
+      font: inherit;
+      font-size: 14px;
+      color: inherit;
+      padding: 8px 12px;
+      border: 1px solid #c6bfb2;
+      background: transparent;
+      border-radius: 6px;
+      max-width: 100%;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover {
+      border-color: #973523;
+    }
+    button[aria-pressed="true"],
+    .action {
+      color: white;
+      background: #872f20;
+      border-color: #872f20;
+    }
+    a {
+      color: #842d1d;
+      text-underline-offset: 3px;
+    }
+    nav {
+      margin: 22px 0 14px;
+    }
+    #results {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(295px, 100%), 1fr));
+      gap: 24px 18px;
+      margin-top: 14px;
+    }
+    article {
+      min-width: 0;
+      max-width: 600px;
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid #948f85;
+      padding-top: 12px;
+    }
+    .thumb {
+      padding: 0;
+      width: 100%;
+      overflow: hidden;
+      background: #e9e4da;
+      border: 1px solid transparent;
+      margin: 12px 0 3px;
+    }
+    .thumb img {
+      width: 100%;
+      height: 208px;
+      display: block;
+      object-fit: contain;
+    }
+    article p,
+    .meta {
+      color: #57514a;
+      font-size: 14px;
+    }
+    article .bar:last-child {
+      margin-top: auto;
+    }
+    footer {
+      margin-top: 36px;
+      border-top: 1px solid #c6bfb2;
+      padding-top: 16px;
+      font-size: 14px;
+    }
+    dialog {
+      background: #faf8f3;
+      color: inherit;
+      border: 0;
+      width: min(1350px, 97vw);
+      max-width: none;
+      padding: 0 20px 20px;
+      max-height: 96vh;
+    }
+    dialog::backdrop {
+      background: #211b14c2;
+    }
+    dialog .bar {
+      position: sticky;
+      top: 0;
+      padding: 14px 0;
+      background: #faf8f3;
+      border-bottom: 1px solid #c6bfb2;
+    }
+    #panes {
+      display: flex;
+      gap: 18px;
+    }
+    section {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .frame {
+      overflow: auto;
+      background: #e9e4da;
+      margin-top: 8px;
+    }
+    .frame img {
+      display: block;
+      width: 100%;
+      height: 49vh;
+      object-fit: contain;
+    }
+    .zoom img {
+      width: 200%;
+      height: auto;
+      max-width: none;
+    }
+    @media (max-width: 720px) {
+      #panes {
+        display: block;
+      }
+      .frame img {
+        height: 35vh;
+      }
+      .zoom img {
+        height: auto;
+      }
+    }
+  </style>
+  <header>
+    <strong>InkCommons<span>.</span></strong
+    ><small>Cursive research &nbsp; / &nbsp; Field notes 01</small>
+  </header>
+  <main>
+    <h1>Handwriting atlas</h1>
+    <p>
+      Explore how a line travels across the page, where the next line begins and
+      how letters meet. These scans and photographs show finished marks. They
+      cannot tell us the order or pressure of the strokes.
+    </p>
+    <nav aria-label="Compare writing samples">
+      <button class="action" id="columns">
+        Compare Japanese and Mongolian
+      </button>
+      <button id="chinese">Chinese in two directions</button>
+      <button id="joins">Arabic and Hebrew</button>
+    </nav>
+    <nav id="filters" aria-label="Filter by text flow"></nav>
+    <div class="bar">
+      <input
+        type="search"
+        aria-label="Search the collection"
+        placeholder="Language, script or writer"
+      />
+      <output aria-live="polite"></output>
+    </div>
+    <div id="results"></div>
+  </main>
+  <footer>
+    <p>
+      Directions describe the main writing area of each document. Headings,
+      annotations, illustrations and seals can follow other conventions. Dates
+      may describe a photograph or upload. Each hand represents an individual
+      example.
+    </p>
+    <p>
+      The viewer works offline. Source and licence links open online. Rights
+      labels follow the linked collections. The images retain their individual
+      terms.
+    </p>
+  </footer>
+  <dialog aria-labelledby="modal-title">
+    <div class="bar">
+      <h3 id="modal-title">Study the handwriting</h3>
+      <button id="close">Close ✕</button>
+    </div>
+    <div id="panes"></div>
+  </dialog>
+  <script>
+    "use strict";
+    const samples = "__CATALOG__";
+    const $ = (selector) => document.querySelector(selector);
+    const dialog = $("dialog"),
+      search = $("input");
+    const directions = {
+      "ltr-ttb": "→ Left to right",
+      "rtl-ttb": "← Right to left",
+      "ttb-rtl": "↓ ← Columns to the left",
+      "ttb-ltr": "↓ → Columns to the right",
+    };
+    const flow = (s) => s.inline + "-" + s.block;
+    const find = (id) => samples.find((s) => s.id === id);
+    let filter = "all";
+    function el(name, text, cls) {
+      const node = document.createElement(name);
+      if (text) node.textContent = text;
+      if (cls) node.className = cls;
+      return node;
+    }
+    function button(label, fn) {
+      const node = el("button", label);
+      node.onclick = fn;
+      return node;
+    }
+    function link(text, url) {
+      if (!url) return el("span", text);
+      const a = el("a", text);
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      return a;
+    }
+    function image(s) {
+      const img = el("img");
+      img.alt = s.languageName + " · " + s.title;
+      img.src = s.image;
+      return img;
+    }
+    function pane(s, number) {
+      const node = el("section");
+      const select = el("select");
+      select.setAttribute("aria-label", "Reference " + number);
+      for (const option of samples) {
+        select.add(
+          new Option(
+            option.languageName + " · " + option.title,
+            option.id,
+            false,
+            option === s,
+          ),
+        );
+      }
+      select.onchange = () => {
+        const next = pane(find(select.value), number);
+        node.replaceWith(next);
+        next.querySelector("select").focus();
+      };
+      const frame = el("div", null, "frame");
+      frame.tabIndex = 0;
+      frame.append(image(s));
+      const zoom = button("Enlarge", () => {
+        zoom.textContent = frame.classList.toggle("zoom")
+          ? "Fit image"
+          : "Enlarge";
+      });
+      const credit = el("p", null, "meta");
+      credit.dir = "auto";
+      credit.append(
+        s.credit,
+        " · ",
+        link(s.rights, s.rightsUrl),
+        " · ",
+        s.variant,
+      );
+      node.append(
+        el("h2", s.languageName),
+        select,
+        frame,
+        zoom,
+        el(
+          "p",
+          s.scriptName + " · " + directions[flow(s)] + " · " + s.date,
+          "eyebrow",
+        ),
+        el("p", s.study),
+        credit,
+        link(s.sourceTitle, s.source),
+      );
+      return node;
+    }
+    function openStudy(...items) {
+      $("#panes").replaceChildren(...items.map((s, i) => pane(s, i + 1)));
+      dialog.showModal();
+      dialog.scrollTop = 0;
+    }
+    function update() {
+      const q = search.value.trim().toLowerCase();
+      const matches = samples.filter(
+        (s) =>
+          (filter === "all" || flow(s) === filter) &&
+          [s.languageName, s.scriptName, s.title, s.kind, s.credit, s.date]
+            .join(" ")
+            .toLowerCase()
+            .includes(q),
+      );
+      $("output").textContent =
+        matches.length + " of " + samples.length + " references";
+      $("#results").replaceChildren();
+      for (const s of matches) {
+        const card = el("article"),
+          thumb = button("", () => openStudy(s));
+        thumb.className = "thumb";
+        thumb.append(image(s));
+        const actions = el("div", null, "bar");
+        actions.append(
+          button("Compare", () =>
+            openStudy(
+              s,
+              samples.find((other) => flow(other) !== flow(s)),
+            ),
+          ),
+          link(s.rights, s.source),
+        );
+        card.append(
+          el("div", directions[flow(s)], "eyebrow"),
+          thumb,
+          el("h2", s.languageName),
+          el("p", s.scriptName + " · " + s.kind + " · " + s.date),
+          actions,
+        );
+        $("#results").append(card);
+      }
+      if (!matches.length)
+        $("#results").append(
+          el("p", "No matches. Try another direction or clear the search."),
+        );
+      for (const btn of $("#filters").children)
+        btn.setAttribute("aria-pressed", btn.value === filter);
+    }
+    for (const [id, label] of Object.entries({ all: "All", ...directions })) {
+      const btn = button(label, () => {
+        filter = id;
+        update();
+      });
+      btn.value = id;
+      $("#filters").append(btn);
+    }
+    $("#columns").onclick = () =>
+      openStudy(find("kanji-practice"), find("mongolian-letter"));
+    $("#chinese").onclick = () =>
+      openStudy(find("hong-kong-list"), find("su-shi"));
+    $("#joins").onclick = () =>
+      openStudy(find("arabic-document"), find("hebrew-berlin"));
+    $("#close").onclick = () => dialog.close();
+    search.oninput = update;
+    update();
+  </script>
+</html>

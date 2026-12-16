@@ -120,3 +120,7 @@ Rust callers can pass a `Writer` to `layout_french_writer`. Rebuild the library 
 The view follows the paper. Rotating both pen and paper equally leaves the stroke unchanged. Moving the grip from below the line to beside or above it rotates the pressure model by 45° or 90° in opposite directions for the two hands. These angles are illustrative design choices. Reversing the bar changes the pen travel between strokes, so a replay can have a slightly different duration. The model makes no assumption that one hand writes faster or presses harder.
 
 The examples illustrate the range of stroke directions discussed in [Šunjić et al. (2024)](https://pubmed.ncbi.nlm.nih.gov/39049773/) and [the study of writing posture](https://pubmed.ncbi.nlm.nih.gov/15513226/). They cannot identify a writer's dominant hand.
+
+## Cross-script research
+
+Explore the [offline handwriting atlas](docs/references/README.md) and [layout study](docs/writing-profiles.md#first-cross-script-study). The study compares horizontal and vertical handwriting. Support for generating the additional scripts remains future work.
