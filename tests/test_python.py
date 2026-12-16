@@ -25,3 +25,12 @@ class LayoutTest(unittest.TestCase):
         self.assertLess(abs(points[last_o + 1].y - points[last_o].y), 0.08)
         with self.assertRaises(ValueError):
             layout_text('?')
+
+    def test_options_are_exposed_and_checked(self):
+        from inkcommons_cursive import CursiveOptions, layout_text
+        a = layout_text('Co', options=CursiveOptions(variation=0))
+        b = layout_text('Co', options=CursiveOptions(variation=0, speed=2, slant=.2))
+        self.assertAlmostEqual(b[-1].time_ms, a[-1].time_ms / 2)
+        self.assertAlmostEqual(b[0].x, a[0].x - a[0].y * .2)
+        with self.assertRaises(ValueError):
+            layout_text('Co', options=CursiveOptions(pressure_min=.8, pressure_max=.2))

@@ -44,17 +44,35 @@ class PenPoint(ctypes.Structure):
                 ('letter', ctypes.c_uint32), ('pen_down', ctypes.c_uint8)]
 
 
-def layout_text(text: str, seed: int = 0) -> list[PenPoint]:
+class CursiveOptions(ctypes.Structure):
+    """Parameters for the experimental synthetic gesture, not a writing profile."""
+    _fields_ = [(name, ctypes.c_double) for name in (
+        'width', 'slant', 'variation', 'speed', 'word_spacing',
+        'pressure_min', 'pressure_max')]
+
+    def __init__(self, width=1.0, slant=0.0, variation=1.0, speed=1.0,
+                 word_spacing=0.48, pressure_min=0.18, pressure_max=0.92):
+        super().__init__(width, slant, variation, speed, word_spacing, pressure_min, pressure_max)
+
+
+def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None) -> list[PenPoint]:
     """Experimental French-inspired trajectories; unsupported letters raise ValueError."""
     raw = text.encode('utf-8')
-    fn = _library().inkcommons_layout_text
+    options = options if options is not None else CursiveOptions()
+    if not isinstance(options, CursiveOptions):
+        raise TypeError('options must be CursiveOptions')
+    if not 0 <= seed <= 2**64 - 1:
+        raise ValueError('seed must be an unsigned 64-bit integer')
+    fn = _library().inkcommons_layout_text_with_options
     fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
+                   ctypes.POINTER(CursiveOptions), ctypes.c_size_t,
                    ctypes.POINTER(PenPoint), ctypes.c_size_t]
     fn.restype = ctypes.c_ssize_t
-    count = fn(raw, len(raw), seed, None, 0)
+    args = (raw, len(raw), seed, ctypes.byref(options), ctypes.sizeof(options))
+    count = fn(*args, None, 0)
     if count < 0:
-        raise ValueError('Empty, oversized or unsupported text')
+        raise ValueError('Invalid options or empty, oversized or unsupported text')
     output = (PenPoint * count)()
-    if fn(raw, len(raw), seed, output, count) != count:
+    if fn(*args, output, count) != count:
         raise RuntimeError('Could not generate cursive trajectories')
     return list(output)

@@ -4,7 +4,9 @@
 mod handwriting;
 mod letters;
 
-pub use handwriting::{layout_text, LayoutError, PenPoint};
+pub use handwriting::{
+    layout_text, layout_text_with_options, CursiveOptions, LayoutError, PenPoint,
+};
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -193,6 +195,46 @@ pub unsafe extern "C" fn inkcommons_layout_text(
     output: *mut PenPoint,
     capacity: usize,
 ) -> isize {
+    layout_text_ffi(
+        text,
+        len,
+        seed,
+        &CursiveOptions::default(),
+        output,
+        capacity,
+    )
+}
+
+/// Configure synthetic rendering. `options_size` must equal the size of
+/// `CursiveOptions`; invalid arguments or options return -1.
+///
+/// # Safety
+/// Pointers must be valid and non-overlapping as for `inkcommons_layout_text`;
+/// `options` must point to an initialized, aligned `CursiveOptions`.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_layout_text_with_options(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    options: *const CursiveOptions,
+    options_size: usize,
+    output: *mut PenPoint,
+    capacity: usize,
+) -> isize {
+    if options.is_null() || options_size != std::mem::size_of::<CursiveOptions>() {
+        return -1;
+    }
+    layout_text_ffi(text, len, seed, &*options, output, capacity)
+}
+
+unsafe fn layout_text_ffi(
+    text: *const u8,
+    len: usize,
+    seed: u64,
+    options: &CursiveOptions,
+    output: *mut PenPoint,
+    capacity: usize,
+) -> isize {
     if text.is_null() || len > 1024 {
         return -1;
     }
@@ -200,8 +242,9 @@ pub unsafe extern "C" fn inkcommons_layout_text(
         Ok(value) => value,
         Err(_) => return -1,
     };
-    let result = match layout_text(source, seed) {
+    let result = match layout_text_with_options(source, seed, options) {
         Ok(value) => value,
+        Err(LayoutError::InvalidOptions) => return -1,
         Err(_) => return -2,
     };
     if output.is_null() {

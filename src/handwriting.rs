@@ -19,11 +19,64 @@ pub enum LayoutError {
     Empty,
     TooLong,
     UnsupportedCharacter(char),
+    InvalidOptions,
+}
+
+/// Synthetic style parameters. Slant is a horizontal shear in x-height units;
+/// speed scales all elapsed times, including pen-up pauses.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CursiveOptions {
+    pub width: f64,
+    pub slant: f64,
+    pub variation: f64,
+    pub speed: f64,
+    pub word_spacing: f64,
+    pub pressure_min: f64,
+    pub pressure_max: f64,
+}
+
+impl Default for CursiveOptions {
+    fn default() -> Self {
+        Self {
+            width: 1.0,
+            slant: 0.0,
+            variation: 1.0,
+            speed: 1.0,
+            word_spacing: 0.48,
+            pressure_min: 0.18,
+            pressure_max: 0.92,
+        }
+    }
+}
+
+impl CursiveOptions {
+    fn valid(&self) -> bool {
+        (0.5..=2.0).contains(&self.width)
+            && (-0.5..=0.5).contains(&self.slant)
+            && (0.0..=2.0).contains(&self.variation)
+            && (0.1..=5.0).contains(&self.speed)
+            && (0.1..=2.0).contains(&self.word_spacing)
+            && (0.0..=1.0).contains(&self.pressure_min)
+            && (0.0..=1.0).contains(&self.pressure_max)
+            && self.pressure_min <= self.pressure_max
+    }
 }
 
 /// Generate ordered paths by letter. The supported glyph set is intentionally
 /// limited; unsupported characters are rejected rather than approximated.
 pub fn layout_text(text: &str, seed: u64) -> Result<Vec<PenPoint>, LayoutError> {
+    layout_text_with_options(text, seed, &CursiveOptions::default())
+}
+
+pub fn layout_text_with_options(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+) -> Result<Vec<PenPoint>, LayoutError> {
+    if !options.valid() {
+        return Err(LayoutError::InvalidOptions);
+    }
     if text.trim().is_empty() {
         return Err(LayoutError::Empty);
     }
@@ -45,7 +98,7 @@ pub fn layout_text(text: &str, seed: u64) -> Result<Vec<PenPoint>, LayoutError> 
     let mut pen_is_down = false;
     for (index, ch) in text.chars().enumerate() {
         if ch == ' ' {
-            cursor_x += 0.48;
+            cursor_x += options.word_spacing;
             baseline = 0.0;
             pen_is_down = false;
             continue;
@@ -55,9 +108,9 @@ pub fn layout_text(text: &str, seed: u64) -> Result<Vec<PenPoint>, LayoutError> 
             pen_is_down = false;
         }
         let (advance, curves) = glyph(ch).ok_or(LayoutError::UnsupportedCharacter(ch))?;
-        let stretch = 0.94 + next_random() * 0.12;
-        let height = 0.96 + next_random() * 0.08;
-        let target_baseline = (baseline * 0.55) + (next_random() - 0.5) * 0.07;
+        let stretch = 1.0 + (next_random() - 0.5) * 0.12 * options.variation;
+        let height = 1.0 + (next_random() - 0.5) * 0.08 * options.variation;
+        let target_baseline = (baseline * 0.55) + (next_random() - 0.5) * 0.07 * options.variation;
         // The capital's first gesture begins at the top. A connected letter
         // starts at the preceding exit, which may be above the baseline (o).
         let start = if pen_is_down {
@@ -154,6 +207,13 @@ pub fn layout_text(text: &str, seed: u64) -> Result<Vec<PenPoint>, LayoutError> 
             pen_is_down = false;
         }
     }
+    for event in &mut events {
+        event.x = event.x * options.width - event.y * options.slant;
+        event.time_ms /= options.speed;
+        event.pressure = (options.pressure_min
+            + (event.pressure - 0.18) / 0.74 * (options.pressure_max - options.pressure_min))
+            .clamp(options.pressure_min, options.pressure_max);
+    }
     Ok(events)
 }
 
@@ -203,5 +263,45 @@ mod tests {
         assert!(o_exit.y < -0.3);
         assert_eq!(m_start.pen_down, 1);
         assert!((m_start.x - o_exit.x).hypot(m_start.y - o_exit.y) < 0.08);
+    }
+
+    #[test]
+    fn parameters_change_only_requested_channels_and_are_reproducible() {
+        let base = CursiveOptions {
+            variation: 0.0,
+            ..Default::default()
+        };
+        let plain = layout_text_with_options("Co", 1, &base).unwrap();
+        assert_eq!(plain, layout_text_with_options("Co", 42, &base).unwrap());
+        let styled = CursiveOptions {
+            slant: 0.2,
+            speed: 2.0,
+            pressure_min: 0.3,
+            pressure_max: 0.6,
+            ..base
+        };
+        let changed = layout_text_with_options("Co", 1, &styled).unwrap();
+        for (a, b) in plain.iter().zip(&changed) {
+            assert!((b.x - (a.x - a.y * 0.2)).abs() < 1e-10);
+            assert_eq!(b.y, a.y);
+            assert!((b.time_ms * 2.0 - a.time_ms).abs() < 1e-10);
+            assert!((0.3..=0.6).contains(&b.pressure));
+            assert_eq!(b.pen_down, a.pen_down);
+        }
+        assert_eq!(
+            layout_text_with_options("Co", 1, &CursiveOptions { speed: 0.0, ..base }),
+            Err(LayoutError::InvalidOptions)
+        );
+        assert_eq!(
+            layout_text_with_options(
+                "Co",
+                1,
+                &CursiveOptions {
+                    slant: f64::NAN,
+                    ..base
+                }
+            ),
+            Err(LayoutError::InvalidOptions)
+        );
     }
 }
