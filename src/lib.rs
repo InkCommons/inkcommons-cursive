@@ -8,6 +8,8 @@ pub use scripts::{
     PageOptionsV1, PageOptionsV2,
 };
 mod capitals;
+#[cfg(feature = "font")]
+pub mod font;
 pub use capitals::{CapitalContext, OrnateCapitals};
 mod hands;
 mod handwriting;
