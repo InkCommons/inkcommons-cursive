@@ -4,6 +4,8 @@ The first collection has 26 images tagged with 20 primary languages. It includes
 
 ## Open the collection
 
+[Browse the atlas](https://inkcommons.github.io/cursive/atlas/) or use **Download offline** to save it as a single HTML file.
+
 Run these commands from the repository root with Python 3. No download is needed.
 
 ```sh

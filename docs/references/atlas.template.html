@@ -6,8 +6,44 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:"
   />
+  <meta
+    name="description"
+    content="Compare 26 handwriting samples across 20 languages. Explore notebooks, manuscripts and letters in four writing directions."
+  />
   <title>InkCommons · Handwriting atlas</title>
+  <script>
+    // The standalone download also works without site storage.
+    try {
+      const mode = localStorage.getItem("inkcommons-theme");
+      if (mode === "light" || mode === "dark")
+        document.documentElement.dataset.theme = mode;
+    } catch {}
+  </script>
   <style>
+    :root {
+      color-scheme: light dark;
+      --paper: light-dark(#faf8f3, #191b1d);
+      --ink: light-dark(#272522, #f8f5ed);
+      --accent: light-dark(#842d1d, #ffa592);
+      --muted: light-dark(#57514a, #c9c4bb);
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+    }
+    header a:first-child {
+      color: inherit;
+      text-decoration: none;
+    }
+    article .meta {
+      overflow-wrap: anywhere;
+    }
+    header nav {
+      margin: 0;
+    }
+
     * {
       box-sizing: border-box;
     }
@@ -15,8 +51,8 @@
       margin: auto;
       max-width: 1440px;
       padding: 24px clamp(14px, 4vw, 70px);
-      background: #faf8f3;
-      color: #272522;
+      background: var(--paper);
+      color: var(--ink);
       font:
         16px/1.5 system-ui,
         sans-serif;
@@ -51,7 +87,7 @@
     }
     .eyebrow,
     strong span {
-      color: #983a26;
+      color: var(--accent);
     }
     h1,
     h2,
@@ -101,7 +137,7 @@
       border-color: #872f20;
     }
     a {
-      color: #842d1d;
+      color: var(--accent);
       text-underline-offset: 3px;
     }
     nav {
@@ -137,7 +173,7 @@
     }
     article p,
     .meta {
-      color: #57514a;
+      color: var(--muted);
       font-size: 14px;
     }
     article .bar:last-child {
@@ -150,7 +186,7 @@
       font-size: 14px;
     }
     dialog {
-      background: #faf8f3;
+      background: var(--paper);
       color: inherit;
       border: 0;
       width: min(1350px, 97vw);
@@ -165,7 +201,7 @@
       position: sticky;
       top: 0;
       padding: 14px 0;
-      background: #faf8f3;
+      background: var(--paper);
       border-bottom: 1px solid #c6bfb2;
     }
     #panes {
@@ -206,8 +242,22 @@
     }
   </style>
   <header>
-    <strong>InkCommons<span>.</span></strong
-    ><small>Cursive research &nbsp; / &nbsp; Field notes 01</small>
+    <a href="https://inkcommons.github.io/"
+      ><strong>InkCommons<span>.</span></strong></a
+    >
+    <nav aria-label="Atlas navigation">
+      <a href="https://inkcommons.github.io/cursive/">Cursive player</a>
+      <a
+        href="https://github.com/InkCommons/inkcommons-cursive/tree/main/docs/references"
+        >Research files</a
+      >
+      <a
+        id="download"
+        href="https://inkcommons.github.io/cursive/atlas/index.html"
+        download="handwriting-atlas.html"
+        >Download offline (7.1 MB)</a
+      >
+    </nav>
   </header>
   <main>
     <h1>Handwriting atlas</h1>
@@ -242,9 +292,9 @@
       example.
     </p>
     <p>
-      The viewer works offline. Source and licence links open online. Rights
-      labels follow the linked collections. The images retain their individual
-      terms.
+      The downloaded viewer works offline. Source and licence links open online.
+      Rights labels follow the linked collections. The images retain their
+      individual terms.
     </p>
   </footer>
   <dialog aria-labelledby="modal-title">
@@ -258,6 +308,7 @@
     "use strict";
     const samples = "__CATALOG__";
     const $ = (selector) => document.querySelector(selector);
+    $("#download").hidden = location.protocol === "file:";
     const dialog = $("dialog"),
       search = $("input");
     const directions = {
@@ -377,13 +428,20 @@
               samples.find((other) => flow(other) !== flow(s)),
             ),
           ),
-          link(s.rights, s.source),
+          link("Source ↗", s.source),
+        );
+        const attribution = el("p", null, "meta");
+        attribution.append(
+          el("bdi", s.credit),
+          " · ",
+          link(s.rights, s.rightsUrl),
         );
         card.append(
           el("div", directions[flow(s)], "eyebrow"),
           thumb,
           el("h2", s.languageName),
           el("p", s.scriptName + " · " + s.kind + " · " + s.date),
+          attribution,
           actions,
         );
         $("#results").append(card);

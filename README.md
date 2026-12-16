@@ -123,4 +123,4 @@ The examples illustrate the range of stroke directions discussed in [Šunjić et
 
 ## Cross-script research
 
-Explore the [offline handwriting atlas](docs/references/README.md) and [layout study](docs/writing-profiles.md#first-cross-script-study). The study compares horizontal and vertical handwriting. Support for generating the additional scripts remains future work.
+Explore the [handwriting atlas](https://inkcommons.github.io/cursive/atlas/), [reference files](docs/references/README.md) and [layout study](docs/writing-profiles.md#first-cross-script-study). The study compares horizontal and vertical handwriting. Support for generating the additional scripts remains future work.
