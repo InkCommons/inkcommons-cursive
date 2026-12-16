@@ -1,5 +1,11 @@
 //! Synthetic French cursive gestures and independent raster tracing primitives.
 
+#[cfg(feature = "multiscript")]
+mod scripts;
+#[cfg(feature = "multiscript")]
+pub use scripts::{
+    inkcommons_layout_page_v1, layout_page, Flow, Gesture, PageOptions, PageOptionsV1,
+};
 mod hands;
 mod handwriting;
 pub use hands::FrenchHand;
@@ -435,6 +441,10 @@ unsafe fn layout_text_ffi(
         Err(LayoutError::InvalidOptions) => return -1,
         Err(_) => return -2,
     };
+    write_points(&result, output, capacity)
+}
+
+unsafe fn write_points(result: &[PenPoint], output: *mut PenPoint, capacity: usize) -> isize {
     if output.is_null() {
         return result.len() as isize;
     }

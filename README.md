@@ -18,6 +18,37 @@ python3 examples/preview.py 'Il était une fois' --slant 0.04 --variation 0.5 \
 
 The script saves a PNG and an animated GIF. Use `--still` to skip the animation. The renderer samples elapsed time and interpolates the tip between points. GIF delays are rounded to 10 ms and the last frame holds for one second. Long previews use a lower frame rate.
 
+## Experimental writing systems
+
+[Try 16 interactive examples](https://inkcommons.github.io/cursive/writing-systems/) or build the offline study below.
+
+The default `multiscript` feature adds `layout_page` in Rust and a `flow` parameter to Python's `layout_text`. To keep the small French-only build, use `cargo build --release --no-default-features`. The French entry points keep their single-line contract.
+
+```python
+from inkcommons_cursive import layout_text
+
+mixed = layout_text("مرحبا InkCommons 2026", seed=7)
+columns = layout_text("日本\n山川", flow="vertical-rl", line_pitch=1.8)
+```
+
+- `auto` chooses a horizontal base direction per line. `ltr` and `rtl` set it explicitly. Bidirectional levels position runs and preserve the direction of numbers. Points stay in writing order, including returns to add marks. Right-aligned lines can have negative x coordinates.
+- `vertical-rl` and `vertical-lr` lay out upright cells top to bottom. A newline advances left or right by `line_pitch` (0.5 to 12 units). Both modes use the same repertoire of cells. Traditional Mongolian requires its own shaping model.
+- The limit is 128 Unicode scalars per page before normalization. The `letter` field indexes the first source scalar of a cluster. Clusters must compose to a single supported scalar. Unsupported content rejects the whole page. The C entry point `inkcommons_layout_page_v1` accepts a `PageOptionsV1` and returns `-4 - codepoint` for unsupported characters.
+- The Latin paths include additional accents and selected Vietnamese combinations. Greek, Russian and Hebrew use separate letterforms. Arabic has contextual connections, a lam-alef pair and delayed marks, with selected Persian and Urdu letters. Vocalization is outside this initial subset.
+- The vertical repertoire is small for Han and hiragana. Modern Hangul syllables are composed from component strokes. Tests check that each block produces ink. They do not establish native handwriting quality or correct stroke order for each form.
+
+The study tests one phrase per language for the 20 languages in the reference catalog. Twelve examples currently produce paths. Eight exercise explicit rejection (Georgian, Amharic, Sanskrit, Bengali, Tamil, Pali in Burmese script, Syriac and traditional Mongolian). The examples are synthetic. None of the photographs in the atlas is traced or distributed with the engine.
+
+### Offline browser study
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --release --example writing_systems --target wasm32-unknown-unknown
+python3 examples/writing_systems.py /tmp/writing-systems.html
+```
+
+Open the generated file locally to edit samples and replay the paths. The page embeds the compiled engine and makes no network requests.
+
 ## Choose a hand
 
 Use `--hand everyday`, `connected` (default), `anglaise`, `ronde` or `manuscript`. These [interpretations of different writing traditions](docs/french-hands.md) vary the letter paths, pen settings and directional ink weight. Use the same seed to compare them.
@@ -65,7 +96,7 @@ Each call accepts a single line of up to 128 Unicode scalar values. All five han
 - Ordinary, non-breaking, narrow non-breaking and thin spaces.
 - Printable ASCII, including digits and punctuation, plus French quotation marks, apostrophes, dashes, ellipses and symbols such as `€ ° ×`.
 
-Precomposed and decomposed French accents follow the same path. A decomposed letter uses the index of its base character. Unsupported characters, empty input and lines over the limit raise errors. Split paragraphs into lines before calling the layout engine.
+Precomposed and decomposed French accents follow the same path. A decomposed letter uses the index of its base character. Unsupported characters, empty input and lines over the limit raise errors. Use the page API for multiline text.
 
 ## Parameters
 

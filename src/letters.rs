@@ -30,6 +30,9 @@ pub(crate) fn base(ch: char) -> char {
         'ô' | 'ö' => 'o',
         'ù' | 'û' | 'ü' => 'u',
         'ç' => 'c',
+        #[cfg(feature = "multiscript")]
+        _ => latin::base(ch),
+        #[cfg(not(feature = "multiscript"))]
         _ => ch,
     }
 }
@@ -197,6 +200,16 @@ pub(crate) fn glyph(
             c(0.88, 2.39, 0.96, 1.06, 0.90, 0.53);
             c(0.79, -0.44, -0.16, 0.07, 0.24, 0.34);
             c(0.45, 0.48, 0.66, -0.21, 1.21, 0.09);
+        }
+        #[cfg(feature = "multiscript")]
+        'ß' | 'ẞ' => {
+            if joined {
+                c(0.35, 0.44, 0.38, 1.08, 0.42, 1.66);
+            }
+            c(0.34, 2.54, 0.96, 2.96, 1.28, 2.56);
+            c(1.63, 2.12, 1.04, 1.63, 0.75, 1.39);
+            c(1.86, 1.19, 1.58, -0.17, 0.78, 0.11);
+            c(0.5, 0.27, 0.89, -0.19, 1.65, 0.12);
         }
         'B' => {
             start = (0.1, 1.94);
@@ -800,6 +813,44 @@ pub(crate) fn glyph(
         }
         _ => (),
     }
+    #[cfg(feature = "multiscript")]
+    if !matches!(
+        ch,
+        'à' | 'â'
+            | 'ä'
+            | 'é'
+            | 'è'
+            | 'ê'
+            | 'ë'
+            | 'î'
+            | 'ï'
+            | 'ô'
+            | 'ö'
+            | 'ù'
+            | 'û'
+            | 'ü'
+            | 'ÿ'
+            | 'ç'
+            | 'À'
+            | 'Â'
+            | 'Ä'
+            | 'É'
+            | 'È'
+            | 'Ê'
+            | 'Ë'
+            | 'Î'
+            | 'Ï'
+            | 'Ô'
+            | 'Ö'
+            | 'Ù'
+            | 'Û'
+            | 'Ü'
+            | 'Ÿ'
+            | 'Ç'
+    ) && letter != ch
+    {
+        latin::marks(ch, center, up, &mut marks)?;
+    }
     if terminal && !high(ch) && !matches!(letter, 'q' | 'x' | 'c' | 'C' | 's' | 'X') {
         let (x, y) = path.last()?.2;
         path.push(Cubic(
@@ -829,3 +880,6 @@ pub(crate) fn compose(base: char, mark: char) -> Option<char> {
     };
     accented.chars().nth(plain.find(base)?)
 }
+
+#[cfg(feature = "multiscript")]
+mod latin;

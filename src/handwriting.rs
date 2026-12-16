@@ -52,7 +52,7 @@ impl Default for CursiveOptions {
 }
 
 impl CursiveOptions {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         (0.5..=2.0).contains(&self.width)
             && (-0.5..=0.5).contains(&self.slant)
             && (0.0..=2.0).contains(&self.variation)
@@ -75,6 +75,17 @@ pub fn layout_text_with_options(
     seed: u64,
     options: &CursiveOptions,
 ) -> Result<Vec<PenPoint>, LayoutError> {
+    #[cfg(feature = "multiscript")]
+    return crate::layout_page(
+        text,
+        seed,
+        &crate::PageOptions {
+            pen: *options,
+            ..Default::default()
+        },
+    )
+    .map(|g| g.points);
+    #[cfg(not(feature = "multiscript"))]
     layout_french(text, seed, options, &FrenchStyle::default())
 }
 
@@ -120,13 +131,13 @@ impl Frame {
 }
 
 #[derive(Default)]
-struct Pen {
-    points: Vec<PenPoint>,
+pub(crate) struct Pen {
+    pub(crate) points: Vec<PenPoint>,
     last: Point,
 }
 
 impl Pen {
-    fn push(&mut self, (x, y): Point, letter: u32, down: bool) {
+    pub(crate) fn push(&mut self, (x, y): Point, letter: u32, down: bool) {
         self.points.push(PenPoint {
             x,
             y,
@@ -137,7 +148,7 @@ impl Pen {
         self.last = (x, y);
     }
 
-    fn trace(&mut self, curve: Cubic, letter: u32) {
+    pub(crate) fn trace(&mut self, curve: Cubic, letter: u32) {
         let (a, b, c, d) = (self.last, curve.0, curve.1, curve.2);
         // Bound each chord, including long loops and near-stationary cusps.
         let longest = [distance(a, b), distance(b, c), distance(c, d)]
@@ -177,7 +188,12 @@ fn distance(a: Point, b: Point) -> f64 {
 // Integrate motion in writing coordinates before the optional display shear.
 // Over a short arc, compare incoming/outgoing directions. Slow down in tight
 // bends and taper at lifts. Filtering is by distance, independent of knot count.
-fn dynamics(points: &mut [PenPoint], options: &CursiveOptions, hand: FrenchHand, writer: Writer) {
+pub(crate) fn dynamics(
+    points: &mut [PenPoint],
+    options: &CursiveOptions,
+    hand: FrenchHand,
+    writer: Writer,
+) {
     // Resolve the tangent in the nib frame before evaluating the style's pressure law.
     let (sin, cos) = (-writer.nib_rotation()).to_radians().sin_cos();
     let mut time = 0.;
@@ -258,6 +274,19 @@ pub fn layout_french_hand(
 
 /// Generate the same letter forms with an explicit writer and pen setup.
 pub fn layout_french_writer(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    hand: FrenchHand,
+    writer: &Writer,
+) -> Result<Vec<PenPoint>, LayoutError> {
+    let mut points = plan_latin(text, seed, options, style, hand, writer)?;
+    dynamics(&mut points, options, hand, *writer);
+    Ok(points)
+}
+
+pub(crate) fn plan_latin(
     text: &str,
     seed: u64,
     options: &CursiveOptions,
@@ -422,7 +451,7 @@ pub fn layout_french_writer(
         }
         prev = (!boundary).then_some(ch);
     }
-    dynamics(&mut pen.points, options, hand, *writer);
+
     Ok(pen.points)
 }
 #[cfg(test)]

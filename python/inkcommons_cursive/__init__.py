@@ -85,6 +85,14 @@ class _FrenchOptionsV3(ctypes.Structure):
                 ('paper_rotation', ctypes.c_double), ('pen_angle', ctypes.c_double)]
 
 
+class _PageOptionsV1(ctypes.Structure):
+    _fields_ = [('settings', _FrenchOptionsV3), ('flow', ctypes.c_uint32),
+                ('line_pitch', ctypes.c_double)]
+
+
+FLOWS = ('auto', 'ltr', 'rtl', 'vertical-rl', 'vertical-lr')
+
+
 # IDs match the public Rust FrenchHand enum.
 _HAND_IDS = dict(connected=0, everyday=1, anglaise=2, ronde=3, manuscript=4)
 HANDS = tuple(_HAND_IDS)
@@ -105,8 +113,9 @@ def hand_pen(hand: str) -> CursiveOptions:
 
 def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
                 *, style: FrenchStyle = FrenchStyle(), hand: str = 'connected',
-                writer: Writer | None = None) -> list[PenPoint]:
-    """Experimental French-inspired trajectories; unsupported letters raise ValueError."""
+                writer: Writer | None = None, flow: str = 'auto',
+                line_pitch: float = 3.2) -> list[PenPoint]:
+    """Return synthetic gestures in replay order, indexed by source Unicode scalar."""
     raw = text.encode('utf-8')
     if hand not in HANDS:
         raise ValueError(f'Unsupported hand {hand!r}')
@@ -119,8 +128,16 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
         raise TypeError('style must be FrenchStyle')
     flags = int(style.lift_before_rounds) | (int(not style.defer_marks) << 1)
     settings = _FrenchOptionsV1(options, style.o_exit, flags)
+    if flow not in FLOWS:
+        raise ValueError(f'Unsupported flow {flow!r}')
+    library = _library()
+    page = getattr(library, 'inkcommons_layout_page_v1', None)
+    if page is not None and writer is None:
+        writer = Writer()
+    if page is None and (flow != 'auto' or line_pitch != 3.2):
+        raise ValueError('This library was built without multiscript layout')
     if writer is None:
-        fn = _library().inkcommons_layout_french_v2
+        fn = library.inkcommons_layout_french_v2
     else:
         if not isinstance(writer, Writer):
             raise TypeError('writer must be a Writer')
@@ -129,13 +146,19 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
             ('below', 'beside', 'above').index(writer.position),
             ('auto', 'ltr', 'rtl').index(writer.crossbar),
             writer.paper_rotation, writer.pen_angle)
-        fn = _library().inkcommons_layout_french_v3
+        if page is None:
+            fn = library.inkcommons_layout_french_v3
+        else:
+            settings = _PageOptionsV1(settings, FLOWS.index(flow), line_pitch)
+            fn = page
     fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint64,
                    ctypes.c_uint32, ctypes.POINTER(type(settings)), ctypes.c_size_t,
                    ctypes.POINTER(PenPoint), ctypes.c_size_t]
     fn.restype = ctypes.c_ssize_t
     args = (raw, len(raw), seed, _HAND_IDS[hand], ctypes.byref(settings), ctypes.sizeof(settings))
     count = fn(*args, None, 0)
+    if count <= -4:
+        raise ValueError(f'Unsupported character U+{-4-count:04X} for {flow} layout')
     if count < 0:
         raise ValueError('Invalid options or empty, oversized or unsupported text')
     output = (PenPoint * count)()
