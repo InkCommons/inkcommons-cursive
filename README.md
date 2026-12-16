@@ -56,7 +56,16 @@ frames = masks(points, (end * i / 120 for i in range(121)))
 
 Use the returned order for playback. The y axis points down. A point with `pen_down == 0` starts a new path at its own position. Never connect it to the preceding position. `letter` is the zero-based character index in the input, including spaces. It can decrease when the pen returns to dot an earlier letter. Follow `time_ms` and keep the original sequence.
 
-Supported inputs are the 26 lowercase Latin letters, `àâäçéèêëîïôöùûü`, capitals `A C I L O` and ordinary spaces, up to 128 characters. Use precomposed accents. Unsupported letters, punctuation and empty input raise errors. The model describes a writing style independently of the language of the text.
+## French text
+
+Each call accepts a single line of up to 128 Unicode scalar values. All five hands support the following characters.
+
+- The full Latin alphabet in both cases, including `à â ä ç é è ê ë î ï ô ö ù û ü ÿ` and their capitals.
+- The joined letters `œ Œ æ Æ`, each drawn as a single letter.
+- Ordinary, non-breaking, narrow non-breaking and thin spaces.
+- Printable ASCII, including digits and punctuation, plus French quotation marks, apostrophes, dashes, ellipses and symbols such as `€ ° ×`.
+
+Precomposed and decomposed French accents follow the same path. A decomposed letter uses the index of its base character. Unsupported characters, empty input and lines over the limit raise errors. Split paragraphs into lines before calling the layout engine.
 
 ## Parameters
 

@@ -268,16 +268,51 @@ pub fn layout_french_hand(
     let mut pending = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
-    let mut chars = text.chars().enumerate().peekable();
+    let mut input = text.chars().enumerate().peekable();
+    let mut chars = std::iter::from_fn(|| {
+        let (index, mut ch) = input.next()?;
+        if let Some(composed) = input
+            .peek()
+            .and_then(|&(_, mark)| letters::compose(ch, mark))
+        {
+            ch = composed;
+            input.next();
+        }
+        Some((index, ch))
+    })
+    .peekable();
     while let Some((index, ch)) = chars.next() {
-        if ch == ' ' {
-            cursor += options.word_spacing;
+        if matches!(ch, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
+            let narrow = matches!(ch, '\u{202f}' | '\u{2009}');
+            cursor += options.word_spacing * if narrow { 0.5 } else { 1. };
             baseline = 0.;
             prev = None;
             continue;
         }
+        if let Some((advance, strokes)) = crate::symbols::symbol(ch) {
+            let frame = Frame {
+                origin: cursor,
+                baseline,
+                width: 1.,
+                height: 1.,
+                lean: 0.,
+                bow: 0.,
+            };
+            for (start, path) in strokes {
+                pen.push(frame.map(start), index as u32, false);
+                for Cubic(a, b, c) in path {
+                    pen.trace(
+                        Cubic(frame.map(a), frame.map(b), frame.map(c)),
+                        index as u32,
+                    );
+                }
+            }
+            cursor += BODY * (advance + 0.12);
+            prev = None;
+            continue;
+        }
         let next = chars.peek().map(|&(_, ch)| ch);
-        let terminal = next.is_none_or(|n| n == ' ' || n.is_uppercase());
+        let terminal = next.is_none_or(|n| !n.is_lowercase());
         let joined = prev.is_some()
             && !ch.is_uppercase()
             && !(style.lift_before_rounds && letters::round(ch));
@@ -342,8 +377,8 @@ pub fn layout_french_hand(
         if ch == 's' && terminal && hand == FrenchHand::Connected {
             cursor = frame.map((0.94, 0.)).0;
         }
-        if ch == 'q' {
-            cursor += 0.12;
+        if matches!(ch, 'q' | 'X') {
+            cursor += if ch == 'X' { BODY * 2.0 } else { 0.12 };
         }
         pending.extend(
             glyph
@@ -351,8 +386,9 @@ pub fn layout_french_hand(
                 .into_iter()
                 .map(|(a, b)| (index, frame.map(a), frame.map(b))),
         );
-        let boundary =
-            terminal || ch == 'q' || (style.lift_before_rounds && next.is_some_and(letters::round));
+        let boundary = terminal
+            || matches!(ch, 'q' | 'X')
+            || (style.lift_before_rounds && next.is_some_and(letters::round));
         if boundary || (!style.defer_marks && !pending.is_empty()) {
             let continuation = pen.last;
             pen.finish_marks(&mut pending);
@@ -397,8 +433,8 @@ mod tests {
         let p = layout_text("i i", 1).unwrap();
         assert_eq!(p.iter().filter(|p| p.pen_down == 0).count(), 4);
         assert_eq!(
-            layout_text("?", 1),
-            Err(LayoutError::UnsupportedCharacter('?'))
+            layout_text("☃", 1),
+            Err(LayoutError::UnsupportedCharacter('☃'))
         );
     }
 

@@ -25,7 +25,15 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(points[last_o + 1].pen_down, 1)
         self.assertLess(abs(points[last_o + 1].y - points[last_o].y), 0.08)
         with self.assertRaises(ValueError):
-            layout_text('?')
+            layout_text('☃')
+
+    def test_french_text(self):
+        from inkcommons_cursive import layout_text, HANDS
+        text = "« L’Œuvre d’Éloïse » — Ça coûte 15,50 € !"
+        for hand in HANDS:
+            path = layout_text(text, hand=hand)
+            self.assertEqual({p.letter for p in path if p.pen_down},
+                             {i for i, c in enumerate(text) if not c.isspace()})
 
     def test_options_are_exposed_and_checked(self):
         from inkcommons_cursive import CursiveOptions, layout_text

@@ -4,6 +4,7 @@ mod hands;
 mod handwriting;
 pub use hands::FrenchHand;
 mod letters;
+mod symbols;
 
 pub use handwriting::{
     layout_french, layout_french_hand, layout_text, layout_text_with_options, CursiveOptions,
