@@ -3,6 +3,7 @@
 mod alphabet;
 mod arabic;
 mod east;
+mod kana;
 mod strokes;
 
 use crate::handwriting::{dynamics, plan_latin, Pen};
@@ -296,7 +297,7 @@ pub fn layout_page(text: &str, seed: u64, settings: &PageOptions) -> Result<Gest
                         y += settings.pen.word_spacing;
                         continue;
                     }
-                    let mut g = east::cell(u.c, u.at)?;
+                    let mut g = east::vertical_cell(u.c, u.at)?;
                     vary(&mut g, seed, u.at, settings.pen.variation);
                     append(&mut out, g, x / pen.width, y + 1.);
                     y += east::PITCH;

@@ -194,3 +194,65 @@ fn variation_is_repeatable_and_optional() {
         assert_eq!(run(1), run(2));
     }
 }
+
+#[test]
+fn basic_kana_have_strokes_and_preserve_voicing_marks() {
+    for c in ('ぁ'..='ゖ').chain('ァ'..='ヺ') {
+        for flow in [Flow::Auto, Flow::VerticalRl] {
+            let g = render(&c.to_string(), flow);
+            assert!(g.points.iter().any(|p| p.pen_down != 0), "{c}");
+        }
+    }
+    for (composed, decomposed, strokes) in [("が", "か\u{3099}", 5), ("パ", "ハ\u{309a}", 3)] {
+        let g = render(composed, Flow::VerticalLr);
+        assert_eq!(g, render(decomposed, Flow::VerticalLr));
+        assert_eq!(g.points.iter().filter(|p| p.pen_down == 0).count(), strokes);
+        assert!(g.points.last().unwrap().x > 0.9);
+    }
+    let g = render("か\u{3099}パ", Flow::VerticalRl);
+    assert!(g.points.iter().all(|p| matches!(p.letter, 0 | 2)));
+    assert_eq!(g.points.last().unwrap().letter, 2);
+}
+
+fn extent(g: &Gesture) -> (f64, f64) {
+    let (mut left, mut right, mut top, mut bottom) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for p in &g.points {
+        left = left.min(p.x);
+        right = right.max(p.x);
+        top = top.min(p.y);
+        bottom = bottom.max(p.y);
+    }
+    (right - left, bottom - top)
+}
+
+#[test]
+fn vertical_small_kana_and_stops_move_to_the_upper_right() {
+    for flow in [Flow::VerticalRl, Flow::VerticalLr] {
+        for (small, full) in [("ぁ", "あ"), ("っ", "つ"), ("ャ", "ヤ"), ("ヶ", "ケ")] {
+            let a = render(small, flow);
+            let b = render(full, flow);
+            assert!(center(&a, 0).0 > center(&b, 0).0);
+            assert!(center(&a, 0).1 < center(&b, 0).1);
+            assert!(extent(&a).0 < 0.8 * extent(&b).0);
+            assert!(extent(&a).1 < 0.8 * extent(&b).1);
+        }
+        for stop in ["、", "。"] {
+            let (x, y) = center(&render(stop, flow), 0);
+            assert!(x > 0.85 && y < 0.45);
+            let (x, y) = center(&render(stop, Flow::Auto), 0);
+            assert!(x < 0.55 && y > -0.2);
+        }
+    }
+}
+
+#[test]
+fn vertical_brackets_and_sound_mark_turn_clockwise() {
+    for bracket in ["「", "」", "『", "』", "（", "）"] {
+        let (w, h) = extent(&render(bracket, Flow::VerticalRl));
+        assert!(w > 1.4 * h, "{bracket}");
+    }
+    let g = render("ー", Flow::VerticalLr);
+    let (w, h) = extent(&g);
+    assert!(h > 5. * w);
+    assert!(g.points[0].y < g.points.last().unwrap().y);
+}
