@@ -11,6 +11,13 @@ class WritingSystems(unittest.TestCase):
             self.assertEqual([(p.x, p.y) for p in a], [(p.x, p.y) for p in b])
             self.assertGreater(a[0].x, min(p.x for p in a))
 
+    def test_brahmic_syllables(self):
+        for text in ['नमस्ते', 'কর্ম', 'தமிழ்']:
+            points = layout_text(text)
+            self.assertEqual({p.letter for p in points} - set(range(len(text))), set())
+        # The reph is written last, after the headline.
+        self.assertEqual(layout_text('कर्म')[-1].letter, 1)
+
     def test_column_pitch(self):
         for flow, direction in [('vertical-rl', -1), ('vertical-lr', 1)]:
             p = layout_text('日本\n山川', flow=flow, line_pitch=2)

@@ -3,6 +3,7 @@
 mod alphabet;
 mod arabic;
 mod east;
+mod indic;
 mod strokes;
 
 use crate::handwriting::{dynamics, plan_latin, Pen};
@@ -89,6 +90,14 @@ fn units(line: &str, flow: Flow, offset: u32) -> Result<(Vec<Unit>, bool), Layou
     let mut units = Vec::new();
     for (pos, g) in line.grapheme_indices(true) {
         let level = levels[pos];
+        // Brahmic clusters are shaped per scalar by their own module.
+        if g.chars().next().is_some_and(indic::letter) {
+            for c in g.nfc() {
+                units.push(Unit { c, at, level });
+                at += 1;
+            }
+            continue;
+        }
         let mut chars = g.nfc();
         let mut c = chars.next().unwrap();
         if let Some(extra) = chars.next() {
@@ -185,6 +194,11 @@ fn horizontal(
                 i += 1;
             }
             arabic::word(&units[start..i])?
+        } else if indic::letter(c) {
+            while i < units.len() && units[i].level == level && indic::continues(c, units[i].c) {
+                i += 1;
+            }
+            indic::word(&units[start..i])?
         } else if let Some((g, marks)) = alphabet::form(c) {
             let mut pen = Pen::default();
             let scale = 0.057;
