@@ -28,3 +28,10 @@ Visual inspection shows an irregular connected hand with thin uniform strokes. I
 3. For arbitrary text, compare a context-aware exemplar approach with a text-to-trajectory model. Check `I` to `n`, looped `k`, high `o` exits, repeated letters and complete words, including their animation, not merely a still silhouette.
 4. Keep Rust/Python trajectory, layout and InkML export interfaces independent of any optional inference backend. Language is separate from the chosen writing tradition. Pressure and timing must remain unknown or explicitly synthetic where no measurements exist.
 5. Assess model weights, training-data terms, resource use, offline execution and French-style coverage before shipping. A code license alone does not settle all of these questions.
+
+## French handwriting image corpora
+
+- [CATMuS modern](https://huggingface.co/datasets/CATMuS/modern): labeled scans including French handwritten lines across several centuries, with a CC BY 4.0 dataset card. It also contains printed and typewritten material, and its card warns that some writing-type labels may be wrong. Select and inspect individual modern handwritten samples; do not assume every row is handwriting. The dataset card lists text-to-image as an out-of-scope use; evaluate the intended use and individual source conditions before deriving a model.
+- [RIMES ICDAR 2011 lines](https://zenodo.org/records/10805048): scans and transcripts of fictional handwritten French correspondence. Although the description calls the release permissive, its rights field explicitly states CC BY-NC 4.0. It is not unrestricted data for a commercial product or freely licensed model. The dataset contains static images, not recorded trajectories.
+
+The single PenGPT `sam` test above was rejected in visual review: it does not meet the requested French-cursive appearance. Do not use it as an example of a successful solution.
