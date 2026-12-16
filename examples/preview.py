@@ -18,6 +18,8 @@ def main():
     parser.add_argument('--o-exit', type=float, default=FrenchStyle.o_exit)
     parser.add_argument('--lift-before-rounds', action='store_true')
     parser.add_argument('--immediate-marks', action='store_true')
+    for flag in ('--accents', '--dots', '--t-bars'):
+        parser.add_argument(flag, choices=['letter', 'lift', 'word'])
     parser.add_argument('--handedness', choices=['right', 'left'], default='right')
     parser.add_argument('--position', choices=['below', 'beside', 'above'], default='below')
     parser.add_argument('--crossbar', choices=['auto', 'ltr', 'rtl'], default='auto')
@@ -29,7 +31,8 @@ def main():
     for name, _ in CursiveOptions._fields_:
         if getattr(args, name) is not None:
             setattr(options, name, getattr(args, name))
-    style = FrenchStyle(args.o_exit, args.lift_before_rounds, not args.immediate_marks)
+    style = FrenchStyle(args.o_exit, args.lift_before_rounds, not args.immediate_marks,
+                        accents=args.accents, dots=args.dots, t_bars=args.t_bars)
     writer = Writer(args.handedness, args.position, args.crossbar, args.paper_rotation, args.pen_angle)
     points = layout_text(args.text, args.seed, options, style=style, hand=args.hand, writer=writer)
     end = points[-1].time_ms

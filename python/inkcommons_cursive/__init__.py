@@ -63,6 +63,9 @@ class FrenchStyle:
     lift_before_rounds: bool = False
     defer_marks: bool = True
     ornate_capitals: str = 'sentence'
+    accents: str | None = None
+    dots: str | None = None
+    t_bars: str | None = None
 
 
 @dataclass(frozen=True)
@@ -132,6 +135,10 @@ def layout_text(text: str, seed: int = 0, options: CursiveOptions | None = None,
     if style.ornate_capitals not in modes:
         raise ValueError(f'ornate_capitals must be one of {modes}')
     flags |= modes.index(style.ornate_capitals) << 8
+    for shift, timing in enumerate((style.accents, style.dots, style.t_bars), 1):
+        if timing not in (None, 'letter', 'lift', 'word'):
+            raise ValueError(f'Unsupported mark timing {timing!r}')
+        flags |= (None, 'letter', 'lift', 'word').index(timing) << (2 * shift)
     settings = _FrenchOptionsV1(options, style.o_exit, flags)
     if flow not in FLOWS:
         raise ValueError(f'Unsupported flow {flow!r}')

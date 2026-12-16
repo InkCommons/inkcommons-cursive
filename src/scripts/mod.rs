@@ -6,7 +6,7 @@ mod east;
 mod strokes;
 
 use crate::handwriting::{dynamics, plan_latin, Pen};
-use crate::{CursiveOptions, FrenchHand, FrenchStyle, LayoutError, PenPoint, Writer};
+use crate::{CursiveOptions, FrenchHand, FrenchStyle, Gesture, LayoutError, MarkSchedule, Writer};
 use unicode_bidi::{Level, ParagraphBidiInfo};
 use unicode_bidi_mirroring::get_mirrored;
 use unicode_normalization::UnicodeNormalization;
@@ -31,6 +31,8 @@ pub struct PageOptions {
     pub style: FrenchStyle,
     pub hand: FrenchHand,
     pub writer: Writer,
+    /// Timing overrides for Latin runs.
+    pub marks: MarkSchedule,
 }
 impl Default for PageOptions {
     fn default() -> Self {
@@ -41,14 +43,9 @@ impl Default for PageOptions {
             style: Default::default(),
             hand: Default::default(),
             writer: Default::default(),
+            marks: Default::default(),
         }
     }
-}
-
-/// Pen samples in replay order, indexed by source Unicode scalar.
-#[derive(Debug, Default, PartialEq)]
-pub struct Gesture {
-    pub points: Vec<PenPoint>,
 }
 
 #[derive(Clone, Copy)]
@@ -66,7 +63,7 @@ struct Run {
 }
 
 fn blank() -> Gesture {
-    Gesture { points: Vec::new() }
+    Gesture::default()
 }
 
 fn append(target: &mut Gesture, mut source: Gesture, dx: f64, dy: f64) {
@@ -74,6 +71,12 @@ fn append(target: &mut Gesture, mut source: Gesture, dx: f64, dy: f64) {
         p.x += dx;
         p.y += dy;
     }
+    let offset = target.points.len();
+    for span in &mut source.marks {
+        span.range.start += offset;
+        span.range.end += offset;
+    }
+    target.marks.extend(source.marks);
     target.points.extend(source.points);
 }
 
@@ -105,16 +108,15 @@ fn units(line: &str, flow: Flow, offset: u32) -> Result<(Vec<Unit>, bool), Layou
 
 fn latin(units: &[Unit], seed: u64, settings: &PageOptions) -> Result<(Gesture, f64), LayoutError> {
     let text = units.iter().map(|u| u.c).collect::<String>();
-    let mut ink = Gesture {
-        points: plan_latin(
-            &text,
-            seed,
-            &settings.pen,
-            &settings.style,
-            settings.hand,
-            &settings.writer,
-        )?,
-    };
+    let mut ink = plan_latin(
+        &text,
+        seed,
+        &settings.pen,
+        &settings.style,
+        settings.hand,
+        &settings.writer,
+        settings.marks,
+    )?;
     let mut x = 0f64;
     for p in &mut ink.points {
         x = x.max(p.x);
@@ -204,7 +206,13 @@ fn horizontal(
                     false,
                 );
             }
-            (Gesture { points: pen.points }, (g.0 as f64 + 1.6) * scale)
+            (
+                Gesture {
+                    points: pen.points,
+                    ..blank()
+                },
+                (g.0 as f64 + 1.6) * scale,
+            )
         } else if east::is_cell(c) {
             (east::cell(c, at)?, east::PITCH)
         } else {
@@ -374,8 +382,7 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
     ) else {
         return -1;
     };
-    let flags = s.style.flags;
-    if flags & !0x303 != 0 {
+    let Some((style, marks)) = s.style.decode() else {
         return -1;
     };
     let flow = match opts.flow {
@@ -386,18 +393,12 @@ pub unsafe extern "C" fn inkcommons_layout_page_v1(
         4 => Flow::VerticalLr,
         _ => return -1,
     };
-    let style = FrenchStyle {
-        ornate_capitals: crate::OrnateCapitals::from_id((flags >> 8) & 3).unwrap(),
-        capital_context: Default::default(),
-        lift_before_rounds: flags & 1 != 0,
-        defer_marks: flags & 2 == 0,
-        o_exit: s.style.o_exit,
-    };
     let settings = PageOptions {
         flow,
         pen: s.style.pen,
         hand,
         style,
+        marks,
         writer,
         line_pitch: opts.line_pitch,
     };

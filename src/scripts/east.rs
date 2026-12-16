@@ -60,7 +60,10 @@ pub(super) fn cell(c: char, index: u32) -> Result<Gesture, LayoutError> {
         };
         part(path, 0., 0., 20., 20.);
     }
-    Ok(Gesture { points: pen.points })
+    Ok(Gesture {
+        points: pen.points,
+        ..Default::default()
+    })
 }
 
 // Unicode §3.12. Decompose a modern syllable into leading consonant,

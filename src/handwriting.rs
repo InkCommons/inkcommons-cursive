@@ -114,6 +114,76 @@ impl Default for FrenchStyle {
     }
 }
 
+/// When to return to a letter for a supplementary stroke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum MarkTiming {
+    Letter = 1,
+    Lift = 2,
+    Word = 3,
+}
+
+/// Unspecified categories inherit FrenchStyle::defer_marks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MarkSchedule {
+    pub accents: Option<MarkTiming>,
+    pub dots: Option<MarkTiming>,
+    pub t_bars: Option<MarkTiming>,
+}
+
+impl MarkSchedule {
+    /// Two bits per category, in order accents, dots, t bars. Zero inherits.
+    pub fn from_bits(bits: u32) -> Option<Self> {
+        use MarkTiming::*;
+        let decode = |shift: u32| {
+            [None, Some(Letter), Some(Lift), Some(Word)][((bits >> shift) & 3) as usize]
+        };
+        (bits < 64).then(|| Self {
+            accents: decode(0),
+            dots: decode(2),
+            t_bars: decode(4),
+        })
+    }
+
+    fn timing(self, ch: char, style: &FrenchStyle, plain: bool, segment: usize) -> MarkTiming {
+        match ch {
+            'i' | 'j' => self.dots,
+            't' => self.t_bars,
+            // Ornate A starts with a crossbar, then any accent strokes.
+            _ if !plain && segment == 0 && letters::base(ch) == 'A' => None,
+            'F' | 'Z' | 'Æ' | 'Œ' => None,
+            _ => self.accents,
+        }
+        .unwrap_or(if style.defer_marks {
+            MarkTiming::Lift
+        } else {
+            MarkTiming::Letter
+        })
+    }
+}
+
+/// Index range of a supplementary stroke, including the initial pen lift.
+#[derive(Debug, PartialEq, Eq)]
+pub struct MarkSpan {
+    pub range: std::ops::Range<usize>,
+    pub timing: MarkTiming,
+}
+
+/// Pen samples in replay order, indexed by source Unicode scalar.
+#[derive(Debug, Default, PartialEq)]
+pub struct Gesture {
+    pub points: Vec<PenPoint>,
+    /// Supplementary strokes scheduled in Latin runs.
+    pub marks: Vec<MarkSpan>,
+}
+
+struct Mark {
+    letter: u32,
+    start: Point,
+    end: Point,
+    timing: MarkTiming,
+}
+
 const BODY: f64 = 0.42;
 
 struct Frame {
@@ -175,6 +245,7 @@ impl Pen {
         }
     }
 
+    #[cfg(feature = "opentype")]
     pub(crate) fn finish_marks(&mut self, pending: &mut Vec<(u32, Point, Point)>) {
         let mut previous = None;
         for (letter, a, b) in pending.drain(..) {
@@ -184,6 +255,43 @@ impl Pen {
             self.trace(Cubic(a, b, b), letter);
             previous = Some((letter, b));
         }
+    }
+
+    fn finish_scheduled_marks(
+        &mut self,
+        pending: &mut Vec<Mark>,
+        spans: &mut Vec<MarkSpan>,
+        lift: bool,
+        word: bool,
+    ) {
+        // The last letter can have an immediate mark of its own. Complete
+        // it before returning to earlier letters, preserving ties in order.
+        if lift {
+            pending.sort_by_key(|mark| mark.timing as u8);
+        }
+        let mut previous = None;
+        pending.retain(|mark| {
+            let Mark {
+                letter,
+                start: a,
+                end: b,
+                timing,
+            } = *mark;
+            if !word && (timing == MarkTiming::Word || (timing == MarkTiming::Lift && !lift)) {
+                return true;
+            }
+            if previous != Some((letter, a)) {
+                spans.push(MarkSpan {
+                    range: self.points.len()..self.points.len(),
+                    timing,
+                });
+                self.push(a, letter, false);
+            }
+            self.trace(Cubic(a, b, b), letter);
+            spans.last_mut().unwrap().range.end = self.points.len();
+            previous = Some((letter, b));
+            false
+        });
     }
 }
 
@@ -287,9 +395,31 @@ pub fn layout_french_writer(
     hand: FrenchHand,
     writer: &Writer,
 ) -> Result<Vec<PenPoint>, LayoutError> {
-    let mut points = plan_latin(text, seed, options, style, hand, writer)?;
-    dynamics(&mut points, options, hand, *writer);
-    Ok(points)
+    Ok(layout_french_with_marks(
+        text,
+        seed,
+        options,
+        style,
+        hand,
+        writer,
+        MarkSchedule::default(),
+    )?
+    .points)
+}
+
+/// Schedule supplementary strokes independently while keeping the legacy point layout.
+pub fn layout_french_with_marks(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    hand: FrenchHand,
+    writer: &Writer,
+    schedule: MarkSchedule,
+) -> Result<Gesture, LayoutError> {
+    let mut ink = plan_latin(text, seed, options, style, hand, writer, schedule)?;
+    dynamics(&mut ink.points, options, hand, *writer);
+    Ok(ink)
 }
 
 pub(crate) fn plan_latin(
@@ -299,7 +429,8 @@ pub(crate) fn plan_latin(
     style: &FrenchStyle,
     hand: FrenchHand,
     writer: &Writer,
-) -> Result<Vec<PenPoint>, LayoutError> {
+    schedule: MarkSchedule,
+) -> Result<Gesture, LayoutError> {
     if !writer.valid() || !options.valid() || !(0.40..=1.0).contains(&style.o_exit) {
         return Err(LayoutError::InvalidOptions);
     }
@@ -318,6 +449,7 @@ pub(crate) fn plan_latin(
     };
     let mut pen = Pen::default();
     let mut pending = Vec::new();
+    let mut marks = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
     let mut context = style.capital_context;
@@ -441,27 +573,37 @@ pub(crate) fn plan_latin(
                 std::mem::swap(start, end);
             }
         }
-        pending.extend(
-            glyph
-                .marks
-                .into_iter()
-                .map(|(a, b)| (index, frame.map(a), frame.map(b))),
-        );
+        let mut immediate = false;
+        for (segment, (a, b)) in glyph.marks.into_iter().enumerate() {
+            let timing = schedule.timing(ch, style, plain, segment);
+            immediate |= timing == MarkTiming::Letter;
+            pending.push(Mark {
+                letter: index,
+                start: frame.map(a),
+                end: frame.map(b),
+                timing,
+            });
+        }
         let boundary = terminal
             || glyph.advance.is_some()
             || matches!(ch, 'q' | 'X')
             || (style.lift_before_rounds && next.is_some_and(letters::round));
-        if boundary || (!style.defer_marks && !pending.is_empty()) {
+        // A lift before a round letter, after q or before a capital does
+        // not end a word. Keep word marks pending across these lifts.
+        let word_end = next.is_none_or(|n| !n.is_alphabetic());
+        if boundary || immediate {
             let continuation = pen.last;
-            pen.finish_marks(&mut pending);
+            pen.finish_scheduled_marks(&mut pending, &mut marks, boundary, word_end);
             if !boundary {
                 pen.push(continuation, index, false);
             }
         }
         prev = (!boundary).then_some(ch);
     }
-
-    Ok(pen.points)
+    Ok(Gesture {
+        points: pen.points,
+        marks,
+    })
 }
 #[cfg(test)]
 mod tests {

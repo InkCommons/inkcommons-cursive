@@ -122,6 +122,18 @@ The default slant was previously 0. Use the same seed and model revision for rep
 | `o_exit` | 0.84 body heights | `--o-exit` from 0.40 to 1.00 |
 | `lift_before_rounds` | false | `--lift-before-rounds` starts a new stroke before a, c, d, g, o and q, including accented forms |
 | `defer_marks` | true | `--immediate-marks` adds each dot, crossbar, accent or cedilla immediately and resumes at the previous exit |
+| `accents` | inherit | `--accents` controls accents, diaereses and cedillas |
+| `dots` | inherit | `--dots` controls the dots on lowercase i and j |
+| `t_bars` | inherit | `--t-bars` controls lowercase t bars independently of direction |
+
+Each category accepts `letter` (finish the letter immediately), `lift` (at the next natural break in the joined stroke) or `word` (at the end of the alphabetic sequence). Omitted values inherit `defer_marks`, which selects `lift` when true and `letter` when false. At a shared boundary the pen finishes the current letter first, then the joined stroke, then the word. Within each group it returns to the letters in writing order.
+
+```python
+style = FrenchStyle(accents="letter", dots="word", t_bars="lift")
+points = layout_text("Équité et joli", style=style)
+```
+
+Rust callers can pass a `MarkSchedule` to `layout_french_with_marks` or set `PageOptions.marks` for Latin runs in `layout_page`. Both return a `Gesture` with ordered points and a range for each scheduled Latin stroke. The default schedule inherits `defer_marks`. In C, `inkcommons_layout_page_v1` uses the existing French style flags. Bits 2–3, 4–5 and 6–7 control accents, dots and t bars respectively (0 inherit, 1 letter, 2 lift, 3 word). Bits 8–9 still select ornate capitals.
 
 See the [French school study](docs/french-school-study.md), [references](docs/french-cursive-references.md) and [profile design](docs/writing-profiles.md). The separate `trace_mask` / `trace_skeleton` functions compute an illustrative traversal of a raster skeleton. Text generation does not use this traversal.
 
