@@ -17,7 +17,10 @@ use std::collections::HashMap;
 
 use crate::handwriting::{dynamics, plan_latin};
 use crate::school::LetterForms;
-use crate::{CursiveOptions, FrenchHand, FrenchStyle, LayoutError, MarkSchedule, PenPoint, Writer};
+use crate::{
+    CursiveOptions, FrenchHand, FrenchStyle, LayoutError, MarkSchedule, OrnateCapitals, PenPoint,
+    Writer,
+};
 
 /// Height of a lowercase body in output units, as in the text layout.
 pub const FORMULA_X_HEIGHT: f64 = 0.42;
@@ -133,6 +136,9 @@ pub struct FormulaOptions {
     pub ductus: Ductus,
     /// Size of scripts and limits relative to their base, from 0.4 to 1.
     pub script_scale: f64,
+    /// Write capital letters with their ornate school forms. Maths and
+    /// physics mostly use plain capitals, the default.
+    pub ornate_capitals: bool,
 }
 
 impl Default for FormulaOptions {
@@ -142,6 +148,7 @@ impl Default for FormulaOptions {
             hand: FrenchHand::Connected,
             ductus: Ductus::Seeded,
             script_scale: 0.7,
+            ornate_capitals: false,
         }
     }
 }
@@ -654,7 +661,14 @@ impl Layout<'_> {
             text,
             seed,
             &self.options.pen,
-            &FrenchStyle::default(),
+            &FrenchStyle {
+                ornate_capitals: if self.options.ornate_capitals {
+                    OrnateCapitals::Always
+                } else {
+                    OrnateCapitals::Never
+                },
+                ..FrenchStyle::default()
+            },
             &forms,
             &Writer::default(),
             MarkSchedule::default(),

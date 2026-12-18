@@ -360,3 +360,30 @@ fn integral_limits_sit_at_its_foot_and_head() {
         assert!(upper.0 > lower.0, "seed {seed}");
     }
 }
+
+#[test]
+fn capitals_are_plain_unless_ornate_is_asked() {
+    let plain = FormulaOptions::default();
+    assert!(!plain.ornate_capitals);
+    let ornate = FormulaOptions {
+        ornate_capitals: true,
+        ..Default::default()
+    };
+    let mut differ = 0;
+    for c in 'A'..='Z' {
+        let row = [s(&c.to_string())];
+        let a = layout_formula(&row, 3, &plain).unwrap().points;
+        let b = layout_formula(&row, 3, &ornate).unwrap().points;
+        differ += (a != b) as usize;
+    }
+    // Physics letters such as U, R, I and V have ornate forms.
+    for c in ["U", "R", "I", "V"] {
+        let row = [s(c)];
+        assert_ne!(
+            layout_formula(&row, 3, &plain).unwrap().points,
+            layout_formula(&row, 3, &ornate).unwrap().points,
+            "{c}"
+        );
+    }
+    assert!(differ >= 10, "{differ}");
+}
