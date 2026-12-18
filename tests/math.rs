@@ -1,0 +1,362 @@
+use inkcommons_cursive::{
+    formula_labels, layout_formula, CursiveOptions, Ductus, FormulaEdge, FormulaError,
+    FormulaGesture, FormulaNode, FormulaOptions, FormulaRelation, FrenchHand,
+};
+
+fn s(label: &str) -> FormulaNode {
+    FormulaNode::symbol(label)
+}
+
+fn row(labels: &str) -> Vec<FormulaNode> {
+    labels.split(' ').map(s).collect()
+}
+
+fn scripted(label: &str, sub: Option<&str>, sup: Option<&str>) -> FormulaNode {
+    FormulaNode::Symbol {
+        label: label.to_string(),
+        sub: sub.map(row),
+        sup: sup.map(row),
+    }
+}
+
+/// x^2 + \frac{a}{\sqrt[3]{b}} = \sum_{i=1}^{n} i
+fn sample() -> Vec<FormulaNode> {
+    vec![
+        scripted("x", None, Some("2")),
+        s("+"),
+        FormulaNode::Fraction {
+            numerator: row("a"),
+            denominator: vec![FormulaNode::Root {
+                index: Some(row("3")),
+                radicand: row("b"),
+                sub: None,
+                sup: None,
+            }],
+        },
+        s("="),
+        scripted("\\sum", Some("i = 1"), Some("n")),
+        s("i"),
+    ]
+}
+
+fn bounds(gesture: &FormulaGesture, symbol: u32) -> (f64, f64, f64, f64) {
+    gesture.points.iter().filter(|p| p.letter == symbol).fold(
+        (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
+        |(x0, x1, y0, y1), p| (x0.min(p.x), x1.max(p.x), y0.min(p.y), y1.max(p.y)),
+    )
+}
+
+fn check_strokes(gesture: &FormulaGesture) {
+    let points = &gesture.points;
+    assert!(!points.is_empty());
+    assert_eq!(points[0].pen_down, 0);
+    for p in points {
+        assert!(p.x.is_finite() && p.y.is_finite() && p.pressure.is_finite());
+        assert!((p.letter as usize) < gesture.symbols.len());
+    }
+    for pair in points.windows(2) {
+        assert!(pair[1].time_ms >= pair[0].time_ms);
+        if pair[1].letter != pair[0].letter {
+            assert_eq!(pair[1].pen_down, 0, "a symbol must start with a pen lift");
+        }
+    }
+    for symbol in 0..gesture.symbols.len() as u32 {
+        assert!(
+            points.iter().any(|p| p.letter == symbol && p.pen_down == 1),
+            "symbol {symbol} ({}) has no ink",
+            gesture.symbols[symbol as usize].label
+        );
+    }
+}
+
+#[test]
+fn every_label_writes_ink() {
+    let labels: Vec<_> = formula_labels().collect();
+    assert_eq!(labels.len(), 118);
+    for label in labels {
+        let node = if label == "\\sqrt" {
+            FormulaNode::Root {
+                index: None,
+                radicand: row("x"),
+                sub: None,
+                sup: None,
+            }
+        } else {
+            s(label)
+        };
+        for hand in FrenchHand::ALL {
+            for (seed, ductus) in [
+                (0, Ductus::Default),
+                (1, Ductus::Seeded),
+                (2, Ductus::Seeded),
+            ] {
+                let options = FormulaOptions {
+                    pen: hand.pen(),
+                    hand,
+                    ductus,
+                    ..Default::default()
+                };
+                let gesture = layout_formula(std::slice::from_ref(&node), seed, &options)
+                    .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+                assert_eq!(gesture.symbols[0].label, label);
+                check_strokes(&gesture);
+            }
+        }
+    }
+}
+
+#[test]
+fn symbols_and_edges_follow_reading_order() {
+    let gesture = layout_formula(&sample(), 3, &FormulaOptions::default()).unwrap();
+    let labels: Vec<_> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        ["x", "2", "+", "-", "a", "\\sqrt", "3", "b", "=", "\\sum", "i", "=", "1", "n", "i"]
+    );
+    use FormulaRelation::*;
+    let edge = |parent, child, relation| FormulaEdge {
+        parent,
+        child,
+        relation,
+    };
+    let mut edges = gesture.edges.clone();
+    edges.sort_by_key(|e| e.child);
+    assert_eq!(
+        edges,
+        [
+            edge(0, 1, Sup),
+            edge(0, 2, Right),
+            edge(2, 3, Right),
+            edge(3, 4, Above),
+            edge(3, 5, Below),
+            edge(5, 6, Above),
+            edge(5, 7, Inside),
+            edge(3, 8, Right),
+            edge(8, 9, Right),
+            edge(9, 10, Below),
+            edge(10, 11, Right),
+            edge(11, 12, Right),
+            edge(9, 13, Above),
+            edge(9, 14, Right),
+        ]
+    );
+    check_strokes(&gesture);
+}
+
+#[test]
+fn geometry_matches_relations() {
+    for seed in 0..8 {
+        let gesture = layout_formula(&sample(), seed, &FormulaOptions::default()).unwrap();
+        let b = |i| bounds(&gesture, i);
+        // Superscript above the base's middle, scripts and limits smaller.
+        assert!(b(1).3 < b(0).3 - 0.1);
+        // Numerator above the bar, denominator below.
+        assert!(b(4).3 < b(3).2);
+        assert!(b(5).2 > b(3).3);
+        // The radicand starts right of the root sign's start.
+        assert!(b(7).0 > b(5).0);
+        // Limits of the sum: lower below, upper above.
+        assert!(b(10).2 > b(9).3 - 0.02);
+        assert!(b(13).3 < b(9).2 + 0.02);
+        // Row order left to right.
+        assert!(b(2).0 > b(0).1);
+        assert!(b(8).0 > b(3).1 - 0.02);
+        assert!(b(14).0 > b(9).1);
+    }
+}
+
+#[test]
+fn deterministic_per_seed() {
+    let options = FormulaOptions::default();
+    let a = layout_formula(&sample(), 11, &options).unwrap();
+    assert_eq!(a, layout_formula(&sample(), 11, &options).unwrap());
+    assert_ne!(
+        a.points,
+        layout_formula(&sample(), 12, &options).unwrap().points
+    );
+}
+
+#[test]
+fn seeded_ductus_varies_stroke_order() {
+    let formula = vec![
+        FormulaNode::Fraction {
+            numerator: row("x"),
+            denominator: row("4"),
+        },
+        s("\\pi"),
+        FormulaNode::Root {
+            index: None,
+            radicand: row("+"),
+            sub: None,
+            sup: None,
+        },
+    ];
+    let default = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    for seed in 0..16 {
+        let gesture = layout_formula(&formula, seed, &default).unwrap();
+        assert!(gesture.symbols.iter().all(|s| s.variant == 0));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for seed in 0..64 {
+        let gesture = layout_formula(&formula, seed, &FormulaOptions::default()).unwrap();
+        for (i, symbol) in gesture.symbols.iter().enumerate() {
+            seen.insert((i, symbol.variant));
+        }
+    }
+    // Every symbol of this formula has at least two variants.
+    for i in 0..6 {
+        assert!(
+            seen.contains(&(i, 0)) && seen.contains(&(i, 1)),
+            "symbol {i}"
+        );
+    }
+}
+
+#[test]
+fn bar_first_fraction_is_written_before_its_numerator() {
+    let formula = [FormulaNode::Fraction {
+        numerator: row("a"),
+        denominator: row("b"),
+    }];
+    for seed in 0..64 {
+        let gesture = layout_formula(&formula, seed, &FormulaOptions::default()).unwrap();
+        let first = |symbol| {
+            gesture
+                .points
+                .iter()
+                .position(|p| p.letter == symbol)
+                .unwrap()
+        };
+        if gesture.symbols[0].variant == 1 {
+            assert!(first(0) < first(1));
+        } else {
+            assert!(first(1) < first(0) && first(0) < first(2));
+        }
+    }
+}
+
+#[test]
+fn errors() {
+    let options = FormulaOptions::default();
+    assert_eq!(
+        layout_formula(&[], 0, &options),
+        Err(FormulaError::EmptyRow)
+    );
+    assert_eq!(
+        layout_formula(&[s("\\foo")], 0, &options),
+        Err(FormulaError::UnsupportedSymbol("\\foo".into()))
+    );
+    assert_eq!(
+        layout_formula(&[s("\\sqrt")], 0, &options),
+        Err(FormulaError::UnsupportedSymbol("\\sqrt".into()))
+    );
+    let empty_sup = FormulaNode::Symbol {
+        label: "x".into(),
+        sub: None,
+        sup: Some(vec![]),
+    };
+    assert_eq!(
+        layout_formula(&[empty_sup], 0, &options),
+        Err(FormulaError::EmptyRow)
+    );
+    let mut deep = s("x");
+    for _ in 0..40 {
+        deep = FormulaNode::Symbol {
+            label: "x".into(),
+            sub: None,
+            sup: Some(vec![deep]),
+        };
+    }
+    assert_eq!(
+        layout_formula(&[deep], 0, &options),
+        Err(FormulaError::TooDeep)
+    );
+    let long = vec![s("x"); 600];
+    assert_eq!(
+        layout_formula(&long, 0, &options),
+        Err(FormulaError::TooLarge)
+    );
+    let bad = FormulaOptions {
+        script_scale: 0.2,
+        ..Default::default()
+    };
+    assert_eq!(
+        layout_formula(&[s("x")], 0, &bad),
+        Err(FormulaError::InvalidOptions)
+    );
+    let bad = FormulaOptions {
+        pen: CursiveOptions {
+            width: f64::NAN,
+            ..CursiveOptions::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(
+        layout_formula(&[s("x")], 0, &bad),
+        Err(FormulaError::InvalidOptions)
+    );
+}
+
+#[test]
+fn a_formula_keeps_one_form_per_symbol() {
+    let formula = row("x + x = a x - a 4 4");
+    for seed in 0..32 {
+        let gesture = layout_formula(&formula, seed, &FormulaOptions::default()).unwrap();
+        let variants = |label: &str| {
+            let mut v: Vec<_> = gesture
+                .symbols
+                .iter()
+                .filter(|s| s.label == label)
+                .map(|s| s.variant)
+                .collect();
+            v.dedup();
+            v.len()
+        };
+        assert_eq!(variants("x"), 1);
+        assert_eq!(variants("4"), 1);
+        // Repeated cursive letters have the same shape.
+        let shape = |symbol: u32| {
+            let points: Vec<_> = gesture
+                .points
+                .iter()
+                .filter(|p| p.letter == symbol)
+                .collect();
+            let (x0, y0) = (points[0].x, points[0].y);
+            points
+                .iter()
+                .map(|p| (p.x - x0, p.y - y0))
+                .collect::<Vec<_>>()
+        };
+        let (first, second) = (shape(4), shape(7));
+        assert_eq!(first.len(), second.len());
+        let drift = first
+            .iter()
+            .zip(&second)
+            .map(|(a, b)| (a.0 - b.0).abs())
+            .fold(0., f64::max);
+        assert!(drift < 0.05, "seed {seed}: {drift}");
+    }
+}
+
+#[test]
+fn integral_limits_sit_at_its_foot_and_head() {
+    let formula = [scripted("\\int", Some("0"), Some("1")), s("x")];
+    for seed in 0..16 {
+        let gesture = layout_formula(&formula, seed, &FormulaOptions::default()).unwrap();
+        let (sign, lower, upper) = (
+            bounds(&gesture, 0),
+            bounds(&gesture, 1),
+            bounds(&gesture, 2),
+        );
+        let height = sign.3 - sign.2;
+        // The lower limit ends near the foot of the sign, right of its stem.
+        assert!((lower.3 - sign.3).abs() < 0.2 * height, "seed {seed}");
+        assert!(lower.0 > sign.0 + 0.3 * (sign.1 - sign.0), "seed {seed}");
+        // The upper limit starts near the head, right of the sign.
+        assert!(upper.2 < sign.2 + 0.3 * height, "seed {seed}");
+        assert!(upper.0 > lower.0, "seed {seed}");
+    }
+}

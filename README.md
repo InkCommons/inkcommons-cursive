@@ -138,6 +138,29 @@ Each trace starts with the point that follows a pen lift and preserves X, Y, ela
 
 The [offline study](#offline-browser-study) offers **Download InkML** with seed 7 and language `und`. In its WebAssembly API, call `export_inkml(0)` after layout or write a language tag to `input()` and pass its UTF-8 byte length. The return value is the byte count at `inkml()`, or zero on failure. Read from the current `memory.buffer` before the next export. The shared C and WebAssembly library also exposes `inkcommons_export_inkml_v1` for raw `PenPoint` arrays. Pass a null output to query the byte count, then supply a buffer of that size.
 
+## Mathematical formulas
+
+`layout_formula` writes a formula from its layout tree. Labels are the canonical LaTeX tokens of the [InkCommons maths vocabulary v1](https://github.com/InkCommons/inkcommons-recognition/blob/main/docs/spec/math-vocabulary.md): letters, digits, 14 lowercase and 4 capital Greek letters, operators, relations, delimiters, `\sum`, `\prod`, `\int`, `\lim` and named functions such as `\sin`. `formula_labels` lists all 118. Fractions and roots are tree nodes, not labels.
+
+```rust
+use inkcommons_cursive::{layout_formula, FormulaNode, FormulaOptions};
+
+// x^2 + 1 = 0
+let formula = [
+    FormulaNode::Symbol { label: "x".into(), sub: None, sup: Some(vec![FormulaNode::symbol("2")]) },
+    FormulaNode::symbol("+"),
+    FormulaNode::symbol("1"),
+    FormulaNode::symbol("="),
+    FormulaNode::symbol("0"),
+];
+let gesture = layout_formula(&formula, 7, &FormulaOptions::default()).unwrap();
+assert_eq!(gesture.symbols.len(), 5);
+```
+
+The gesture keeps the playback rules above. `letter` is a symbol index in reading order: each node, then its root index or numerator, then its radicand or denominator, then its subscript, then its superscript. A fraction is a `-` symbol. A root is a `\sqrt` symbol. Every symbol starts with a pen lift, so each stroke belongs to one symbol. `edges` link symbols with the relations of symbol label graphs (`Right`, `Sup`, `Sub`, `Above`, `Below`, `Inside`). `\sum`, `\prod` and `\lim` take limits above and below. `\int` takes corner scripts. A root index is `Above` its sign.
+
+With `Ductus::Seeded`, each symbol picks a stroke-order or shape variant from the seed and records it in `FormulaSymbol::variant`. A writer keeps one form per symbol throughout a formula, and repeated letters share one cursive shape. Examples are a two-arc or crossed `x`, an open or closed `4`, `≤` and `≥` with a horizontal bar or a bar parallel to the lower arm, a fraction bar drawn before the numerator, and a root bar added after the radicand. `Ductus::Default` always uses variant 0. The writing order can therefore differ from the reading order. Letters, digits and function names use the selected hand's cursive. Scripts and limits are scaled by `script_scale`. Delimiters stretch to the ink they enclose. Formulas over 512 symbols or 16 levels of nesting, empty rows and unknown labels fail.
+
 ## French text
 
 Each call accepts a single line of up to 128 Unicode scalar values. All ten hands support the following characters.

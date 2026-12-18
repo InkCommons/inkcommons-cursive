@@ -17,6 +17,11 @@ mod inkml;
 pub use hands::FrenchHand;
 pub use inkml::{export_inkml, inkcommons_export_inkml_v1, InkmlError};
 mod letters;
+mod math;
+pub use math::{
+    formula_labels, layout_formula, Ductus, FormulaEdge, FormulaError, FormulaGesture, FormulaNode,
+    FormulaOptions, FormulaRelation, FormulaSymbol, FORMULA_X_HEIGHT,
+};
 mod school;
 pub use school::{
     EForm, LeadIn, PressureContrast, RForm, SForm, SchoolFeatures, SchoolProportions, ZForm,

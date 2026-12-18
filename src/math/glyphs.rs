@@ -1,0 +1,198 @@
+//! Pen paths of maths symbols on a grid where the x-height runs from y = 0
+//! (top) to y = 10 (baseline) and digits and capitals rise to y = -10.
+//! Smaller y is higher on the page, as in the output.
+//!
+//! The mini-language is the one of the writing-system tables: a semicolon
+//! lifts the pen, a pair of numbers draws a line, `q` takes a control point
+//! and an end point, `c` takes two control points and an end point.
+//!
+//! Each entry lists stroke-order variants. The first is the default for
+//! teaching. Variants keep the shape and change the ductus.
+
+/// One variant: the strokes of a symbol in writing order.
+pub(super) type Path = &'static str;
+
+/// Advance in grid units and the variants of a fixed-size symbol.
+pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
+    Some(match label {
+        // A variable x as two back-to-back arcs, as taught in French
+        // schools, or as a slightly curved cross.
+        "x" => (
+            10.,
+            &[
+                "0.5 1 c 7 -1.5 7 11.5 0.5 9;9.5 1 c 3 -1.5 3 11.5 9.5 9",
+                "0 0 q 6 4 10 10;10 0 q 4 6 0 10",
+            ],
+        ),
+        // An open 4 in two strokes or a closed 4 in one.
+        "4" => (10., &["6 -10 0 3 10 3;7 -4 7 10", "7 10 7 -10 0 3 10 3"]),
+        "+" => (10., &["5 0 5 10;0 5 10 5", "0 5 10 5;5 0 5 10"]),
+        "-" => (10., &["0 5 10 5"]),
+        "\\pm" => (
+            10.,
+            &["5 -1 5 7;1 3 9 3;0 10 10 10", "1 3 9 3;5 -1 5 7;0 10 10 10"],
+        ),
+        "\\times" => (9., &["1 1 8 9;8 1 1 9", "8 1 1 9;1 1 8 9"]),
+        "\\div" => (
+            10.,
+            &[
+                "0 5 10 5;5 1 5 1.8;5 8.2 5 9",
+                "5 1 5 1.8;0 5 10 5;5 8.2 5 9",
+            ],
+        ),
+        "\\cdot" => (4., &["2 5 2 5.8"]),
+        "'" => (4., &["3 -8 1 -3"]),
+        "=" => (10., &["0 3 10 3;0 7 10 7", "0 7 10 7;0 3 10 3"]),
+        "\\neq" => (
+            10.,
+            &["0 3 10 3;0 7 10 7;8 -1 2 11", "8 -1 2 11;0 3 10 3;0 7 10 7"],
+        ),
+        "<" => (9., &["9 0 0 5 9 10"]),
+        ">" => (9., &["0 0 9 5 0 10"]),
+        // A horizontal bar or a bar parallel to the lower arm.
+        "\\leq" => (
+            10.,
+            &["10 -2 0 3 10 8;0 11 10 11", "10 -3 0 1.5 10 6;0 5.5 10 10"],
+        ),
+        "\\geq" => (
+            10.,
+            &["0 -2 10 3 0 8;0 11 10 11", "0 -3 10 1.5 0 6;0 10 10 5.5"],
+        ),
+        "\\approx" => (
+            10.,
+            &["0 4 q 2.5 1 5 4 q 7.5 7 10 4;0 8 q 2.5 5 5 8 q 7.5 11 10 8"],
+        ),
+        "\\to" => (12., &["0 5 12 5;8 2 12 5 8 8", "0 5 12 5 8 2;12 5 8 8"]),
+        "\\infty" => (
+            14.,
+            &["7 5 c 4 0 0 1 0 5 c 0 9 4 10 7 5 c 10 0 14 1 14 5 c 14 9 10 10 7 5"],
+        ),
+        // Greek, adapted from the writing-system tables.
+        "\\alpha" => (11., &["10 0 c 7 11 0 13 1 5 c 2 -3 7 0 8 5 q 9 10 11 9"]),
+        "\\beta" => (9., &["1 15 q 0 4 1 0 c 2 -9 12 -4 5 1 c 14 0 9 14 2 8"]),
+        "\\gamma" => (10., &["0 1 c 3 -2 6 9 5 14 c 4 19 2 11 10 0"]),
+        "\\delta" => (9., &["8 -4 c -3 -7 6 0 8 3 c 11 11 0 13 1 5 q 1 -1 7 1"]),
+        "\\epsilon" => (8., &["8 1 c 1 -3 -2 5 5 4 c -3 4 0 13 8 8"]),
+        "\\theta" => (9., &["5 -5 c 0 -5 -1 10 4 10 c 10 10 11 -5 5 -5;1 3 9 3"]),
+        "\\lambda" => (10., &["0 -4 q 3 -6 5 2 9 10;5 2 0 10"]),
+        "\\mu" => (11., &["1 0 1 15 1 5 q 1 16 8 5 9 0 q 8 12 11 9"]),
+        "\\pi" => (
+            11.,
+            &[
+                "0 1 q 1 0 11 0;3 0 q 3 7 1 10;8 0 q 6 12 11 9",
+                "3 0 q 3 7 1 10;8 0 q 6 12 11 9;0 1 q 1 0 11 0",
+            ],
+        ),
+        "\\rho" => (9., &["1 15 1 5 c 1 -2 9 -2 9 4 q 9 13 1 8"]),
+        "\\sigma" => (11., &["11 0 5 0 c -1 0 -1 10 5 10 c 10 10 11 2 5 0"]),
+        "\\tau" => (9., &["0 1 q 2 0 9 0;4 0 q 2 12 8 9"]),
+        "\\phi" => (11., &["3 1 c -4 10 11 14 10 4 c 8 -5 5 0 5 15"]),
+        "\\omega" => (14., &["2 0 c -4 13 8 13 7 4 c 5 14 18 11 12 0"]),
+        "\\Delta" => (13., &["0 10 6.5 -10 13 10 0 10"]),
+        "\\Sigma" => (11., &["11 -10 0 -10 7 0 0 10 11 10"]),
+        "\\Pi" => (
+            12.,
+            &[
+                "1 10 1 -10 11 -10 11 10",
+                "1 -10 11 -10;1 -10 1 10;11 -10 11 10",
+            ],
+        ),
+        "\\Omega" => (
+            14.,
+            &["0 10 5 10 c -3 3 0 -10 7 -10 c 14 -10 17 3 9 10 14 10"],
+        ),
+        _ => return None,
+    })
+}
+
+/// Large operators on a grid from y = -10 to y = 10, scaled by the layout.
+pub(super) fn large(label: &str) -> Option<(f64, &'static [Path])> {
+    Some(match label {
+        "\\sum" => (
+            12.,
+            &[
+                "12 -10 0 -10 7 0 0 10 12 10",
+                "12 -10 0 -10 7 0 0 10;0 10 12 10",
+            ],
+        ),
+        "\\prod" => (
+            12.,
+            &[
+                "0 -10 12 -10;2 -10 2 10;10 -10 10 10",
+                "2 -10 2 10;10 -10 10 10;0 -10 12 -10",
+            ],
+        ),
+        "\\int" => (8., &["8 -8 c 7 -11 4 -10 4 -4 4 4 c 4 10 1 11 0 8"]),
+        _ => return None,
+    })
+}
+
+/// Text written by the cursive hand for letters, digits, function names and
+/// simple punctuation.
+pub(super) fn cursive(label: &str) -> Option<&str> {
+    match label {
+        "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\lim" => Some(&label[1..]),
+        "/" | "!" | "," | "." => Some(label),
+        _ if label.len() == 1 && label.as_bytes()[0].is_ascii_alphanumeric() => Some(label),
+        _ => None,
+    }
+}
+
+/// Parse a path into strokes of grid points, sampling curves.
+pub(super) fn strokes(path: Path) -> Vec<Vec<(f64, f64)>> {
+    path.split(';').filter_map(stroke).collect()
+}
+
+fn stroke(part: &str) -> Option<Vec<(f64, f64)>> {
+    let mut tokens = part.split_ascii_whitespace();
+    let number = |tokens: &mut std::str::SplitAsciiWhitespace| -> Option<f64> {
+        tokens.next()?.parse().ok()
+    };
+    let mut last = (number(&mut tokens)?, number(&mut tokens)?);
+    let mut out = vec![last];
+    while let Some(token) = tokens.next() {
+        let pair = |tokens: &mut std::str::SplitAsciiWhitespace| -> Option<(f64, f64)> {
+            Some((number(tokens)?, number(tokens)?))
+        };
+        let (b, c, d) = match token {
+            "q" => {
+                let control = pair(&mut tokens)?;
+                let end = pair(&mut tokens)?;
+                let handle =
+                    |p: (f64, f64)| ((p.0 + 2. * control.0) / 3., (p.1 + 2. * control.1) / 3.);
+                (handle(last), handle(end), end)
+            }
+            "c" => (pair(&mut tokens)?, pair(&mut tokens)?, pair(&mut tokens)?),
+            x => {
+                let end = (x.parse().ok()?, number(&mut tokens)?);
+                (last, end, end)
+            }
+        };
+        sample(&mut out, last, b, c, d);
+        last = d;
+    }
+    Some(out)
+}
+
+/// Append points of a cubic Bézier curve from `a`, about one per 0.4 unit.
+pub(super) fn sample(
+    stroke: &mut Vec<(f64, f64)>,
+    a: (f64, f64),
+    b: (f64, f64),
+    c: (f64, f64),
+    d: (f64, f64),
+) {
+    let length: f64 = [(a, b), (b, c), (c, d)]
+        .iter()
+        .map(|(p, q)| (p.0 - q.0).hypot(p.1 - q.1))
+        .sum();
+    let count = (length / 0.4).ceil().max(3.) as usize;
+    for i in 1..=count {
+        let t = i as f64 / count as f64;
+        let u = 1. - t;
+        let at = |a: f64, b: f64, c: f64, d: f64| {
+            u * u * u * a + 3. * u * t * (u * b + t * c) + t * t * t * d
+        };
+        stroke.push((at(a.0, b.0, c.0, d.0), at(a.1, b.1, c.1, d.1)));
+    }
+}

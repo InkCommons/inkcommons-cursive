@@ -1,0 +1,955 @@
+//! Handwritten mathematical formulas: symbol paths with stroke-order
+//! variants, a two-dimensional layout, and for every symbol its strokes and
+//! its relation to the other symbols.
+//!
+//! The input is a layout tree whose labels are the canonical LaTeX tokens of
+//! the InkCommons maths vocabulary v1 (`x`, `2`, `+`, `\alpha`, `\sum`…).
+//! Symbols are numbered in reading order: each node, then its index or
+//! numerator, then its radicand or denominator, then its subscript and
+//! superscript. `PenPoint::letter` holds that number. Every symbol starts
+//! with a pen lift, so each stroke belongs to exactly one symbol. The
+//! writing order can differ from the reading order, for example when the
+//! fraction bar is drawn before the numerator.
+
+mod glyphs;
+
+use std::collections::HashMap;
+
+use crate::handwriting::{dynamics, plan_latin};
+use crate::school::LetterForms;
+use crate::{CursiveOptions, FrenchHand, FrenchStyle, LayoutError, MarkSchedule, PenPoint, Writer};
+
+/// Height of a lowercase body in output units, as in the text layout.
+pub const FORMULA_X_HEIGHT: f64 = 0.42;
+const H: f64 = FORMULA_X_HEIGHT;
+/// One unit of the glyph grid.
+const K: f64 = H / 10.;
+/// Height of the fraction bar and of the centre of large operators.
+const AXIS: f64 = -H / 2.;
+/// Output sampling step, close to the text layout's density.
+const STEP: f64 = 0.008;
+const MAX_SYMBOLS: usize = 512;
+const MAX_DEPTH: usize = 16;
+
+/// One node of a formula's layout tree. Rows are slices of nodes and are
+/// never empty.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FormulaNode {
+    /// A symbol with optional subscript and superscript (limits for
+    /// `\sum`, `\prod` and `\lim`).
+    Symbol {
+        label: String,
+        sub: Option<Vec<FormulaNode>>,
+        sup: Option<Vec<FormulaNode>>,
+    },
+    Fraction {
+        numerator: Vec<FormulaNode>,
+        denominator: Vec<FormulaNode>,
+    },
+    /// A root sign with an optional index, and optional scripts.
+    Root {
+        index: Option<Vec<FormulaNode>>,
+        radicand: Vec<FormulaNode>,
+        sub: Option<Vec<FormulaNode>>,
+        sup: Option<Vec<FormulaNode>>,
+    },
+}
+
+impl FormulaNode {
+    /// A symbol without scripts.
+    pub fn symbol(label: &str) -> Self {
+        FormulaNode::Symbol {
+            label: label.to_string(),
+            sub: None,
+            sup: None,
+        }
+    }
+}
+
+/// Spatial relation from a parent symbol to a child symbol, as in symbol
+/// label graphs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FormulaRelation {
+    Right,
+    Sup,
+    Sub,
+    Above,
+    Below,
+    Inside,
+}
+
+impl FormulaRelation {
+    /// Name used in label graph files.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Right => "Right",
+            Self::Sup => "Sup",
+            Self::Sub => "Sub",
+            Self::Above => "Above",
+            Self::Below => "Below",
+            Self::Inside => "Inside",
+        }
+    }
+}
+
+/// A symbol of the output. `variant` is the stroke-order variant used, 0
+/// being the default. For a fraction bar, 1 means the bar was drawn before
+/// the numerator. For a root, 1 means its bar was added after the radicand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormulaSymbol {
+    pub label: String,
+    pub variant: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FormulaEdge {
+    pub parent: u32,
+    pub child: u32,
+    pub relation: FormulaRelation,
+}
+
+/// Pen samples in writing order, with symbols in reading order and the
+/// relations between them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FormulaGesture {
+    pub points: Vec<PenPoint>,
+    pub symbols: Vec<FormulaSymbol>,
+    pub edges: Vec<FormulaEdge>,
+}
+
+/// How stroke-order variants are chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ductus {
+    /// The first, teaching variant of every symbol.
+    Default,
+    /// A variant chosen per symbol from the seed.
+    Seeded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FormulaOptions {
+    pub pen: CursiveOptions,
+    pub hand: FrenchHand,
+    pub ductus: Ductus,
+    /// Size of scripts and limits relative to their base, from 0.4 to 1.
+    pub script_scale: f64,
+}
+
+impl Default for FormulaOptions {
+    fn default() -> Self {
+        Self {
+            pen: CursiveOptions::default(),
+            hand: FrenchHand::Connected,
+            ductus: Ductus::Seeded,
+            script_scale: 0.7,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum FormulaError {
+    EmptyRow,
+    UnsupportedSymbol(String),
+    TooDeep,
+    TooLarge,
+    InvalidOptions,
+    Layout(LayoutError),
+}
+
+impl From<LayoutError> for FormulaError {
+    fn from(error: LayoutError) -> Self {
+        FormulaError::Layout(error)
+    }
+}
+
+/// Labels of every symbol the layout can write.
+pub fn formula_labels() -> impl Iterator<Item = &'static str> {
+    const DELIMITERS: [&str; 7] = ["(", ")", "[", "]", "\\{", "\\}", "|"];
+    const OTHERS: [&str; 30] = [
+        "\\sqrt", "\\sum", "\\prod", "\\int", "\\lim", "\\sin", "\\cos", "\\tan", "\\log", "\\ln",
+        "\\exp", "/", "!", ",", ".", "+", "-", "\\pm", "\\times", "\\div", "\\cdot", "'", "=",
+        "\\neq", "<", ">", "\\leq", "\\geq", "\\approx", "\\to",
+    ];
+    const GREEK: [&str; 19] = [
+        "\\infty",
+        "\\alpha",
+        "\\beta",
+        "\\gamma",
+        "\\delta",
+        "\\epsilon",
+        "\\theta",
+        "\\lambda",
+        "\\mu",
+        "\\pi",
+        "\\rho",
+        "\\sigma",
+        "\\tau",
+        "\\phi",
+        "\\omega",
+        "\\Delta",
+        "\\Sigma",
+        "\\Pi",
+        "\\Omega",
+    ];
+    const ALNUM: &str = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    (0..ALNUM.len())
+        .map(|i| &ALNUM[i..i + 1])
+        .chain(GREEK)
+        .chain(OTHERS)
+        .chain(DELIMITERS)
+}
+
+/// Write a formula by hand. The same tree, seed and options give the same
+/// gesture.
+pub fn layout_formula(
+    row: &[FormulaNode],
+    seed: u64,
+    options: &FormulaOptions,
+) -> Result<FormulaGesture, FormulaError> {
+    if !options.pen.valid() || !(0.4..=1.0).contains(&options.script_scale) {
+        return Err(FormulaError::InvalidOptions);
+    }
+    let mut numbering = Numbering::default();
+    let tree = numbering.row(row, 0)?;
+    let mut layout = Layout {
+        options,
+        seed,
+        random: seed ^ 0x9e37_79b9_7f4a_7c15,
+        habits: HashMap::new(),
+        symbols: numbering.symbols,
+    };
+    let mut formula = layout.row(&tree, 1.)?;
+    formula.translate(-formula.x0, 0.);
+    let mut points = Vec::new();
+    for item in formula.items {
+        for (i, &(x, y)) in item.points.iter().enumerate() {
+            points.push(PenPoint {
+                x,
+                y,
+                letter: item.symbol,
+                pen_down: (i > 0) as u8,
+                ..Default::default()
+            });
+        }
+    }
+    dynamics(&mut points, &options.pen, options.hand, Writer::default());
+    Ok(FormulaGesture {
+        points,
+        symbols: layout.symbols,
+        edges: numbering.edges,
+    })
+}
+
+// Numbering: reading order, labels and relations, before any geometry.
+
+enum Numbered {
+    Symbol {
+        index: u32,
+        sub: Option<Vec<Numbered>>,
+        sup: Option<Vec<Numbered>>,
+    },
+    Fraction {
+        index: u32,
+        numerator: Vec<Numbered>,
+        denominator: Vec<Numbered>,
+    },
+    Root {
+        index: u32,
+        root_index: Option<Vec<Numbered>>,
+        radicand: Vec<Numbered>,
+        sub: Option<Vec<Numbered>>,
+        sup: Option<Vec<Numbered>>,
+    },
+}
+
+impl Numbered {
+    fn head(&self) -> u32 {
+        match self {
+            Numbered::Symbol { index, .. }
+            | Numbered::Fraction { index, .. }
+            | Numbered::Root { index, .. } => *index,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Numbering {
+    symbols: Vec<FormulaSymbol>,
+    edges: Vec<FormulaEdge>,
+}
+
+fn takes_limits(label: &str) -> bool {
+    matches!(label, "\\sum" | "\\prod" | "\\lim")
+}
+
+fn is_delimiter(label: &str) -> bool {
+    matches!(label, "(" | ")" | "[" | "]" | "\\{" | "\\}" | "|")
+}
+
+impl Numbering {
+    fn push(&mut self, label: &str) -> Result<u32, FormulaError> {
+        if self.symbols.len() >= MAX_SYMBOLS {
+            return Err(FormulaError::TooLarge);
+        }
+        self.symbols.push(FormulaSymbol {
+            label: label.to_string(),
+            variant: 0,
+        });
+        Ok(self.symbols.len() as u32 - 1)
+    }
+
+    fn link(&mut self, parent: u32, child: u32, relation: FormulaRelation) {
+        self.edges.push(FormulaEdge {
+            parent,
+            child,
+            relation,
+        });
+    }
+
+    fn row(&mut self, nodes: &[FormulaNode], depth: usize) -> Result<Vec<Numbered>, FormulaError> {
+        if nodes.is_empty() {
+            return Err(FormulaError::EmptyRow);
+        }
+        if depth > MAX_DEPTH {
+            return Err(FormulaError::TooDeep);
+        }
+        let mut out: Vec<Numbered> = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            let numbered = self.node(node, depth)?;
+            if let Some(previous) = out.last() {
+                self.link(previous.head(), numbered.head(), FormulaRelation::Right);
+            }
+            out.push(numbered);
+        }
+        Ok(out)
+    }
+
+    fn child(
+        &mut self,
+        parent: u32,
+        row: Option<&Vec<FormulaNode>>,
+        relation: FormulaRelation,
+        depth: usize,
+    ) -> Result<Option<Vec<Numbered>>, FormulaError> {
+        let Some(row) = row else { return Ok(None) };
+        let numbered = self.row(row, depth + 1)?;
+        self.link(parent, numbered[0].head(), relation);
+        Ok(Some(numbered))
+    }
+
+    fn node(&mut self, node: &FormulaNode, depth: usize) -> Result<Numbered, FormulaError> {
+        use FormulaRelation::*;
+        Ok(match node {
+            FormulaNode::Symbol { label, sub, sup } => {
+                if label == "\\sqrt" || !formula_labels().any(|l| l == label) {
+                    return Err(FormulaError::UnsupportedSymbol(label.clone()));
+                }
+                let index = self.push(label)?;
+                let (down, up) = if takes_limits(label) {
+                    (Below, Above)
+                } else {
+                    (Sub, Sup)
+                };
+                let sub = self.child(index, sub.as_ref(), down, depth)?;
+                let sup = self.child(index, sup.as_ref(), up, depth)?;
+                Numbered::Symbol { index, sub, sup }
+            }
+            FormulaNode::Fraction {
+                numerator,
+                denominator,
+            } => {
+                let index = self.push("-")?;
+                let numerator = self.child(index, Some(numerator), Above, depth)?.unwrap();
+                let denominator = self.child(index, Some(denominator), Below, depth)?.unwrap();
+                Numbered::Fraction {
+                    index,
+                    numerator,
+                    denominator,
+                }
+            }
+            FormulaNode::Root {
+                index: root_index,
+                radicand,
+                sub,
+                sup,
+            } => {
+                let index = self.push("\\sqrt")?;
+                let root_index = self.child(index, root_index.as_ref(), Above, depth)?;
+                let radicand = self.child(index, Some(radicand), Inside, depth)?.unwrap();
+                let sub = self.child(index, sub.as_ref(), Sub, depth)?;
+                let sup = self.child(index, sup.as_ref(), Sup, depth)?;
+                Numbered::Root {
+                    index,
+                    root_index,
+                    radicand,
+                    sub,
+                    sup,
+                }
+            }
+        })
+    }
+}
+
+// Geometry. Boxes use output units with the y axis down and the baseline
+// at y = 0. Items are single strokes in writing order.
+
+struct Item {
+    symbol: u32,
+    points: Vec<(f64, f64)>,
+}
+
+struct Ink {
+    items: Vec<Item>,
+    x0: f64,
+    x1: f64,
+    top: f64,
+    bottom: f64,
+}
+
+impl Ink {
+    fn new(symbol: u32, strokes: Vec<Vec<(f64, f64)>>) -> Ink {
+        let mut ink = Ink {
+            items: strokes
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .map(|points| Item { symbol, points })
+                .collect(),
+            x0: 0.,
+            x1: 0.,
+            top: 0.,
+            bottom: 0.,
+        };
+        ink.measure();
+        ink
+    }
+
+    fn measure(&mut self) {
+        let mut bounds = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for &(x, y) in self.items.iter().flat_map(|i| &i.points) {
+            bounds = (
+                bounds.0.min(x),
+                bounds.1.max(x),
+                bounds.2.min(y),
+                bounds.3.max(y),
+            );
+        }
+        if bounds.0 <= bounds.1 {
+            (self.x0, self.x1, self.top, self.bottom) = bounds;
+        }
+    }
+
+    fn translate(&mut self, dx: f64, dy: f64) {
+        for point in self.items.iter_mut().flat_map(|i| &mut i.points) {
+            point.0 += dx;
+            point.1 += dy;
+        }
+        self.x0 += dx;
+        self.x1 += dx;
+        self.top += dy;
+        self.bottom += dy;
+    }
+
+    /// Append `other` after the strokes already written.
+    fn append(&mut self, other: Ink) {
+        self.items.extend(other.items);
+        self.measure();
+    }
+
+    fn width(&self) -> f64 {
+        self.x1 - self.x0
+    }
+}
+
+/// A straight stroke sampled at the output step.
+fn line(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut out = vec![points[0]];
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let n = ((a.0 - b.0).hypot(a.1 - b.1) / STEP).ceil().max(1.) as usize;
+        for i in 1..=n {
+            let t = i as f64 / n as f64;
+            out.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+        }
+    }
+    out
+}
+
+/// A cubic stroke in output units, sampled at the output step.
+fn curve(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64), out: &mut Vec<(f64, f64)>) {
+    let length: f64 = [(a, b), (b, c), (c, d)]
+        .iter()
+        .map(|(p, q)| (p.0 - q.0).hypot(p.1 - q.1))
+        .sum();
+    let n = (length / STEP).ceil().max(2.) as usize;
+    for i in 1..=n {
+        let t = i as f64 / n as f64;
+        let u = 1. - t;
+        let at = |a: f64, b: f64, c: f64, d: f64| {
+            u * u * u * a + 3. * u * t * (u * b + t * c) + t * t * t * d
+        };
+        out.push((at(a.0, b.0, c.0, d.0), at(a.1, b.1, c.1, d.1)));
+    }
+}
+
+struct Layout<'a> {
+    options: &'a FormulaOptions,
+    seed: u64,
+    random: u64,
+    /// The variant a writer keeps for each label within one formula.
+    habits: HashMap<String, usize>,
+    symbols: Vec<FormulaSymbol>,
+}
+
+impl Layout<'_> {
+    /// A number in [-1, 1].
+    fn noise(&mut self) -> f64 {
+        self.random = self.random.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.random;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        (z >> 11) as f64 / (1u64 << 53) as f64 * 2. - 1.
+    }
+
+    fn jitter(&mut self, amount: f64) -> f64 {
+        self.noise() * amount * self.options.pen.variation
+    }
+
+    /// A variant for `key`, chosen once per formula.
+    fn habit(&mut self, key: &str, count: usize) -> usize {
+        if let Some(&variant) = self.habits.get(key) {
+            return variant;
+        }
+        let variant = self.choose(count);
+        self.habits.insert(key.to_string(), variant);
+        variant
+    }
+
+    fn choose(&mut self, count: usize) -> usize {
+        let draw = self.noise();
+        match self.options.ductus {
+            Ductus::Default => 0,
+            Ductus::Seeded => (((draw + 1.) / 2. * count as f64) as usize).min(count - 1),
+        }
+    }
+
+    fn label(&self, index: u32) -> String {
+        self.symbols[index as usize].label.clone()
+    }
+
+    fn row(&mut self, nodes: &[Numbered], scale: f64) -> Result<Ink, FormulaError> {
+        // Lay out everything but delimiters first: they stretch to the rest.
+        let mut parts: Vec<Option<Ink>> = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            let delimiter =
+                matches!(node, Numbered::Symbol { index, .. } if is_delimiter(&self.label(*index)));
+            parts.push(if delimiter {
+                None
+            } else {
+                Some(self.node(node, scale)?)
+            });
+        }
+        let labels: Vec<Option<String>> = nodes
+            .iter()
+            .zip(&parts)
+            .map(|(node, part)| part.is_none().then(|| self.label(node.head())))
+            .collect();
+        let extents = delimiter_extents(&labels, &parts, scale);
+        let mut row: Option<Ink> = None;
+        let mut previous_wide = false;
+        for ((node, part), (top, bottom)) in nodes.iter().zip(parts).zip(extents) {
+            let mut ink = match part {
+                Some(ink) => ink,
+                None => {
+                    let Numbered::Symbol { index, sub, sup } = node else {
+                        unreachable!("only symbols are delimiters")
+                    };
+                    let label = self.label(*index);
+                    let base = Ink::new(*index, delimiter(&label, top, bottom, scale));
+                    self.scripts(base, *index, sub.as_deref(), sup.as_deref(), scale)?
+                }
+            };
+            let wide =
+                matches!(node, Numbered::Symbol { index, .. } if wide_spacing(&self.label(*index)));
+            let mut gap = (0.22 + if wide || previous_wide { 0.25 } else { 0. }) * H * scale;
+            gap += self.jitter(0.06 * H * scale);
+            let baseline = self.jitter(0.04 * H * scale);
+            match row.as_mut() {
+                None => {
+                    ink.translate(-ink.x0, baseline);
+                    row = Some(ink);
+                }
+                Some(row) => {
+                    ink.translate(row.x1 + gap - ink.x0, baseline);
+                    row.append(ink);
+                }
+            }
+            previous_wide = wide;
+        }
+        Ok(row.expect("rows are not empty"))
+    }
+
+    fn node(&mut self, node: &Numbered, scale: f64) -> Result<Ink, FormulaError> {
+        match node {
+            Numbered::Symbol { index, sub, sup } => {
+                let base = self.glyph(*index, scale)?;
+                self.scripts(base, *index, sub.as_deref(), sup.as_deref(), scale)
+            }
+            Numbered::Fraction {
+                index,
+                numerator,
+                denominator,
+            } => self.fraction(*index, numerator, denominator, scale),
+            Numbered::Root {
+                index,
+                root_index,
+                radicand,
+                sub,
+                sup,
+            } => {
+                let root = self.root(*index, root_index.as_deref(), radicand, scale)?;
+                self.scripts(root, *index, sub.as_deref(), sup.as_deref(), scale)
+            }
+        }
+    }
+
+    /// The ink of one fixed-size symbol at `scale`.
+    fn glyph(&mut self, index: u32, scale: f64) -> Result<Ink, FormulaError> {
+        let label = self.label(index);
+        let size = scale * (1. + self.jitter(0.05));
+        let fixed = glyphs::fixed(&label).map(|(_, v)| v).unwrap_or(&[]);
+        let cursive = glyphs::cursive(&label);
+        let count = fixed.len() + cursive.is_some() as usize;
+        let strokes = if let Some((_, variants)) = glyphs::large(&label) {
+            let variant = self.habit(&label, variants.len());
+            self.symbols[index as usize].variant = variant as u8;
+            let height = if label == "\\int" { 2. } else { 1.1 };
+            grid_strokes(variants[variant], |x, y| {
+                (x * K * size * height, AXIS * size + y * K * size * height)
+            })
+        } else if count > 0 {
+            // Letters and digits with their own variants keep the cursive
+            // form as the last variant.
+            let variant = self.habit(&label, count);
+            self.symbols[index as usize].variant = variant as u8;
+            match fixed.get(variant) {
+                Some(path) => grid_strokes(path, |x, y| (x * K * size, (y - 10.) * K * size)),
+                None => self.cursive(cursive.expect("counted"), size)?,
+            }
+        } else {
+            return Err(FormulaError::UnsupportedSymbol(label));
+        };
+        Ok(Ink::new(index, strokes))
+    }
+
+    fn cursive(&mut self, text: &str, size: f64) -> Result<Vec<Vec<(f64, f64)>>, FormulaError> {
+        // The same text gets the same shape throughout a formula.
+        let seed = text
+            .bytes()
+            .fold(self.seed ^ 0xcbf2_9ce4_8422_2325, |h, b| {
+                (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
+            });
+        let forms = LetterForms::from(self.options.hand);
+        let gesture = plan_latin(
+            text,
+            seed,
+            &self.options.pen,
+            &FrenchStyle::default(),
+            &forms,
+            &Writer::default(),
+            MarkSchedule::default(),
+        )?;
+        let mut strokes: Vec<Vec<(f64, f64)>> = Vec::new();
+        for point in gesture.points {
+            if point.pen_down == 0 || strokes.is_empty() {
+                strokes.push(Vec::new());
+            }
+            strokes
+                .last_mut()
+                .expect("a stroke was opened")
+                .push((point.x * size, point.y * size));
+        }
+        Ok(strokes)
+    }
+
+    fn scripts(
+        &mut self,
+        mut base: Ink,
+        index: u32,
+        sub: Option<&[Numbered]>,
+        sup: Option<&[Numbered]>,
+        scale: f64,
+    ) -> Result<Ink, FormulaError> {
+        let label = self.label(index);
+        let small = scale * self.options.script_scale * (1. + self.jitter(0.06));
+        let limits = takes_limits(&label);
+        let (mut lower, mut upper) = (None, None);
+        if let Some(row) = sub {
+            let mut ink = self.row(row, small)?;
+            if limits {
+                let centre = (base.x0 + base.x1) / 2.;
+                ink.translate(
+                    centre - (ink.x0 + ink.x1) / 2.,
+                    base.bottom + 0.2 * H * scale - ink.top,
+                );
+            } else if label == "\\int" {
+                // Right of the lower hook, ending near the sign's foot.
+                let foot = base.bottom - 0.4 * (base.bottom - base.top);
+                let x = base
+                    .items
+                    .iter()
+                    .flat_map(|item| &item.points)
+                    .filter(|p| p.1 >= foot)
+                    .fold(base.x0, |x, p| x.max(p.0));
+                ink.translate(
+                    x + 0.45 * H * scale - ink.x0,
+                    base.bottom + 0.45 * (ink.bottom - ink.top) - ink.bottom
+                        + self.jitter(0.05 * H * scale),
+                );
+            } else {
+                let x = base.x1 + 0.06 * H * scale;
+                let baseline =
+                    0.3 * H * scale + base.bottom.max(0.) * 0.6 + self.jitter(0.05 * H * scale);
+                ink.translate(x - ink.x0, baseline);
+            }
+            lower = Some(ink);
+        }
+        if let Some(row) = sup {
+            let mut ink = self.row(row, small)?;
+            if limits {
+                let centre = (base.x0 + base.x1) / 2.;
+                ink.translate(
+                    centre - (ink.x0 + ink.x1) / 2.,
+                    base.top - 0.2 * H * scale - ink.bottom,
+                );
+            } else {
+                let x = base.x1 + 0.06 * H * scale;
+                let baseline = (-0.5 * H * scale).min(base.top + 0.45 * H * scale)
+                    + self.jitter(0.05 * H * scale);
+                ink.translate(x - ink.x0, baseline);
+            }
+            upper = Some(ink);
+        }
+        // Scripts follow their base. Limits are written in either order.
+        let upper_first = limits && self.noise() > 0.;
+        let order = if upper_first {
+            [upper, lower]
+        } else {
+            [lower, upper]
+        };
+        for ink in order.into_iter().flatten() {
+            base.append(ink);
+        }
+        Ok(base)
+    }
+
+    fn fraction(
+        &mut self,
+        index: u32,
+        numerator: &[Numbered],
+        denominator: &[Numbered],
+        scale: f64,
+    ) -> Result<Ink, FormulaError> {
+        let inner = scale * (0.85 + self.jitter(0.05));
+        let mut top = self.row(numerator, inner)?;
+        let mut bottom = self.row(denominator, inner)?;
+        let width =
+            top.width().max(bottom.width()) + 0.3 * H * scale + self.jitter(0.08 * H * scale);
+        let axis = AXIS * scale;
+        let gap = 0.2 * H * scale;
+        top.translate(
+            (width - top.width()) / 2. - top.x0 + self.jitter(0.06 * H),
+            axis - gap - top.bottom,
+        );
+        bottom.translate(
+            (width - bottom.width()) / 2. - bottom.x0 + self.jitter(0.06 * H),
+            axis + gap - bottom.top,
+        );
+        let tilt = self.jitter(0.04 * H * scale);
+        let bar = Ink::new(
+            index,
+            vec![line(&[(0., axis - tilt), (width, axis + tilt)])],
+        );
+        let variant = self.habit("\\frac", 2);
+        self.symbols[index as usize].variant = variant as u8;
+        let mut ink = if variant == 0 {
+            let mut ink = top;
+            ink.append(bar);
+            ink
+        } else {
+            let mut ink = bar;
+            ink.append(top);
+            ink
+        };
+        ink.append(bottom);
+        Ok(ink)
+    }
+
+    fn root(
+        &mut self,
+        index: u32,
+        root_index: Option<&[Numbered]>,
+        radicand: &[Numbered],
+        scale: f64,
+    ) -> Result<Ink, FormulaError> {
+        let mut inside = self.row(radicand, scale)?;
+        let left = 0.6 * H * scale;
+        inside.translate(left + 0.12 * H * scale - inside.x0, 0.);
+        let top = inside.top - 0.18 * H * scale;
+        let bottom = inside.bottom.max(0.) + 0.08 * H * scale;
+        let end = inside.x1 + 0.12 * H * scale;
+        let tick = [
+            (0., -0.25 * H * scale),
+            (0.15 * H * scale, -0.38 * H * scale),
+            (0.33 * H * scale, bottom),
+            (left, top),
+        ];
+        let variant = self.habit("\\sqrt", 2);
+        self.symbols[index as usize].variant = variant as u8;
+        let mut ink = match root_index {
+            Some(row) => {
+                let small = scale * self.options.script_scale * 0.8;
+                let mut ink = self.row(row, small)?;
+                ink.translate(0.3 * H * scale - ink.x1, -0.45 * H * scale - ink.bottom);
+                ink
+            }
+            None => Ink::new(index, Vec::new()),
+        };
+        if variant == 0 {
+            let mut sign = tick.to_vec();
+            sign.push((end, top));
+            ink.append(Ink::new(index, vec![line(&sign)]));
+            ink.append(inside);
+        } else {
+            ink.append(Ink::new(index, vec![line(&tick)]));
+            ink.append(inside);
+            ink.append(Ink::new(index, vec![line(&[(left, top), (end, top)])]));
+        }
+        Ok(ink)
+    }
+}
+
+fn grid_strokes(path: glyphs::Path, map: impl Fn(f64, f64) -> (f64, f64)) -> Vec<Vec<(f64, f64)>> {
+    glyphs::strokes(path)
+        .into_iter()
+        .map(|stroke| {
+            let mapped: Vec<(f64, f64)> = stroke.into_iter().map(|(x, y)| map(x, y)).collect();
+            // Resample straight segments to the output step.
+            let mut out = vec![mapped[0]];
+            for pair in mapped.windows(2) {
+                out.extend(line(pair).into_iter().skip(1));
+            }
+            out
+        })
+        .collect()
+}
+
+/// Operators and relations get more room around them.
+fn wide_spacing(label: &str) -> bool {
+    matches!(
+        label,
+        "+" | "-"
+            | "\\pm"
+            | "\\times"
+            | "\\div"
+            | "="
+            | "\\neq"
+            | "<"
+            | ">"
+            | "\\leq"
+            | "\\geq"
+            | "\\approx"
+            | "\\to"
+    )
+}
+
+/// A delimiter stretched from `top` to `bottom`.
+fn delimiter(label: &str, top: f64, bottom: f64, scale: f64) -> Vec<Vec<(f64, f64)>> {
+    let height = bottom - top;
+    let w = (0.25 * H * scale + 0.08 * height).min(0.6 * H * scale + 0.04 * height);
+    let mid = (top + bottom) / 2.;
+    let mut stroke = Vec::new();
+    match label {
+        "(" | ")" => {
+            let flip = |x: f64| if label == "(" { x } else { w - x };
+            stroke.push((flip(w), top));
+            curve(
+                (flip(w), top),
+                (flip(0.), top + 0.3 * height),
+                (flip(0.), bottom - 0.3 * height),
+                (flip(w), bottom),
+                &mut stroke,
+            );
+        }
+        "[" => stroke = line(&[(w, top), (0., top), (0., bottom), (w, bottom)]),
+        "]" => stroke = line(&[(0., top), (w, top), (w, bottom), (0., bottom)]),
+        "\\{" | "\\}" => {
+            let flip = |x: f64| if label == "\\{" { x } else { w - x };
+            stroke.push((flip(w), top));
+            curve(
+                (flip(w), top),
+                (flip(0.2 * w), top),
+                (flip(0.6 * w), mid),
+                (flip(0.), mid),
+                &mut stroke,
+            );
+            curve(
+                (flip(0.), mid),
+                (flip(0.6 * w), mid),
+                (flip(0.2 * w), bottom),
+                (flip(w), bottom),
+                &mut stroke,
+            );
+        }
+        _ => stroke = line(&[(0.1 * H * scale, top), (0.1 * H * scale, bottom)]),
+    }
+    vec![stroke]
+}
+
+/// Vertical extent of each delimiter: the ink between it and its partner,
+/// or a default height. Opening and closing brackets pair by nesting, and
+/// bars pair in order.
+fn delimiter_extents(
+    labels: &[Option<String>],
+    parts: &[Option<Ink>],
+    scale: f64,
+) -> Vec<(f64, f64)> {
+    let default = (-0.9 * 2. * H * scale, 0.2 * 2. * H * scale);
+    let mut partner: Vec<Option<usize>> = vec![None; labels.len()];
+    let mut open: Vec<usize> = Vec::new();
+    let mut bar: Option<usize> = None;
+    for (i, label) in labels.iter().enumerate() {
+        match label.as_deref() {
+            Some("(" | "[" | "\\{") => open.push(i),
+            Some(")" | "]" | "\\}") => {
+                if let Some(j) = open.pop() {
+                    partner[i] = Some(j);
+                    partner[j] = Some(i);
+                }
+            }
+            Some("|") => match bar.take() {
+                Some(j) => {
+                    partner[i] = Some(j);
+                    partner[j] = Some(i);
+                }
+                None => bar = Some(i),
+            },
+            _ => {}
+        }
+    }
+    (0..labels.len())
+        .map(|i| {
+            let Some(j) = partner[i] else { return default };
+            let (a, b) = (i.min(j), i.max(j));
+            parts[a + 1..b]
+                .iter()
+                .flatten()
+                .fold(default, |(top, bottom), ink| {
+                    (
+                        top.min(ink.top - 0.1 * H * scale),
+                        bottom.max(ink.bottom + 0.1 * H * scale),
+                    )
+                })
+        })
+        .collect()
+}
