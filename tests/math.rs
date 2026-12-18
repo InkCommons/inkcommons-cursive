@@ -387,3 +387,47 @@ fn capitals_are_plain_unless_ornate_is_asked() {
     }
     assert!(differ >= 10, "{differ}");
 }
+
+/// Horizontal space before and after symbol 1 of a three-symbol row.
+fn gaps(gesture: &FormulaGesture) -> (f64, f64) {
+    let span = |i: u32| {
+        gesture
+            .points
+            .iter()
+            .filter(|p| p.letter == i)
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)))
+    };
+    let (a, b, c) = (span(0), span(1), span(2));
+    (b.0 - a.1, c.0 - b.1)
+}
+
+#[test]
+fn relations_get_more_room_than_operators() {
+    let options = FormulaOptions::default();
+    let (mut relation, mut operator) = (0., 0.);
+    for seed in 0..16 {
+        let row = |op: &str| [s("1"), s(op), s("2")];
+        let (a, b) = gaps(&layout_formula(&row("="), seed, &options).unwrap());
+        let (c, d) = gaps(&layout_formula(&row("+"), seed, &options).unwrap());
+        relation += a + b;
+        operator += c + d;
+    }
+    assert!(relation > 1.3 * operator, "{relation} {operator}");
+}
+
+#[test]
+fn capitals_stand_about_as_tall_as_digits() {
+    let options = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    let height = |label: &str| {
+        let gesture = layout_formula(&[s(label)], 1, &options).unwrap();
+        -gesture.points.iter().map(|p| p.y).fold(f64::MAX, f64::min)
+    };
+    let digit = height("8");
+    for c in 'A'..='Z' {
+        let capital = height(&c.to_string());
+        assert!(capital <= 1.15 * digit, "{c}: {capital} {digit}");
+    }
+}
