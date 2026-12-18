@@ -29,6 +29,8 @@ const H: f64 = FORMULA_X_HEIGHT;
 const K: f64 = H / 10.;
 /// Height of the fraction bar and of the centre of large operators.
 const AXIS: f64 = -H / 2.;
+/// Height of a capital letter above the baseline, a little over a digit.
+const CAPITAL: f64 = 2.15 * H;
 /// Output sampling step, close to the text layout's density.
 const STEP: f64 = 0.008;
 const MAX_SYMBOLS: usize = 512;
@@ -563,7 +565,7 @@ impl Layout<'_> {
             .collect();
         let extents = delimiter_extents(&labels, &parts, scale);
         let mut row: Option<Ink> = None;
-        let mut previous_wide = false;
+        let mut previous_wide = 0.;
         for ((node, part), (top, bottom)) in nodes.iter().zip(parts).zip(extents) {
             let mut ink = match part {
                 Some(ink) => ink,
@@ -576,9 +578,11 @@ impl Layout<'_> {
                     self.scripts(base, *index, sub.as_deref(), sup.as_deref(), scale)?
                 }
             };
-            let wide =
-                matches!(node, Numbered::Symbol { index, .. } if wide_spacing(&self.label(*index)));
-            let mut gap = (0.22 + if wide || previous_wide { 0.25 } else { 0. }) * H * scale;
+            let wide = match node {
+                Numbered::Symbol { index, .. } => extra_spacing(&self.label(*index)),
+                _ => 0.,
+            };
+            let mut gap = (0.22 + wide.max(previous_wide)) * H * scale;
             gap += self.jitter(0.06 * H * scale);
             let baseline = self.jitter(0.04 * H * scale);
             match row.as_mut() {
@@ -641,7 +645,13 @@ impl Layout<'_> {
             self.symbols[index as usize].variant = variant as u8;
             match fixed.get(variant) {
                 Some(path) => grid_strokes(path, |x, y| (x * K * size, (y - 10.) * K * size)),
-                None => self.cursive(cursive.expect("counted"), size)?,
+                None => {
+                    let mut strokes = self.cursive(cursive.expect("counted"), size)?;
+                    if label.len() == 1 && label.as_bytes()[0].is_ascii_uppercase() {
+                        capital_height(&mut strokes, CAPITAL * size);
+                    }
+                    strokes
+                }
             }
         } else {
             return Err(FormulaError::UnsupportedSymbol(label));
@@ -858,23 +868,29 @@ fn grid_strokes(path: glyphs::Path, map: impl Fn(f64, f64) -> (f64, f64)) -> Vec
         .collect()
 }
 
-/// Operators and relations get more room around them.
-fn wide_spacing(label: &str) -> bool {
-    matches!(
-        label,
-        "+" | "-"
-            | "\\pm"
-            | "\\times"
-            | "\\div"
-            | "="
-            | "\\neq"
-            | "<"
-            | ">"
-            | "\\leq"
-            | "\\geq"
-            | "\\approx"
-            | "\\to"
-    )
+/// Extra room on each side of a symbol, in x-heights. Relations get a thick
+/// space, operators and arrows a medium one.
+fn extra_spacing(label: &str) -> f64 {
+    match label {
+        "=" | "\\neq" | "<" | ">" | "\\leq" | "\\geq" | "\\approx" => 0.5,
+        "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" => 0.25,
+        _ => 0.,
+    }
+}
+
+/// Scale a capital letter about its baseline and left edge to `height`, so
+/// that it stands as tall as a digit. Cursive capitals are taller.
+fn capital_height(strokes: &mut [Vec<(f64, f64)>], height: f64) {
+    let points = strokes.iter().flatten();
+    let (x0, top) = points.fold((f64::MAX, 0f64), |(x, t), &(px, py)| (x.min(px), t.min(py)));
+    if -top <= height {
+        return;
+    }
+    let factor = height / -top;
+    for (x, y) in strokes.iter_mut().flatten() {
+        *x = x0 + (*x - x0) * factor;
+        *y *= factor;
+    }
 }
 
 /// A delimiter stretched from `top` to `bottom`.
