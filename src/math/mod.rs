@@ -703,7 +703,8 @@ impl Layout<'_> {
                     .fold(base.x0, |x, p| x.max(p.0));
                 ink.translate(
                     x + 0.45 * H * scale - ink.x0,
-                    base.bottom + 0.1 * H * scale - ink.bottom + self.jitter(0.05 * H * scale),
+                    base.bottom + 0.45 * (ink.bottom - ink.top) - ink.bottom
+                        + self.jitter(0.05 * H * scale),
                 );
             } else {
                 let x = base.x1 + 0.06 * H * scale;
