@@ -64,10 +64,21 @@ const FRACTION_OVERHANG: f64 = 0.44;
 /// Largest random shift of a numerator or denominator off the centre of
 /// its bar, in x-heights.
 const FRACTION_JITTER: f64 = 0.05;
-/// Integral bounds: the lower bound's start right of the sign's foot, the
-/// upper bound's start right of the sign, in x-heights.
-const INTEGRAL_LOWER_X: f64 = 0.84;
-const INTEGRAL_UPPER_X: f64 = 0.32;
+/// Integral bounds, anchored on the ends of the sign's stroke: the lower
+/// bound sits under the foot, starting just right of the foot end, its top
+/// a little below the sign; the upper bound starts just right of the top
+/// hook end with its middle above it, in x-heights.
+const INTEGRAL_LOWER_X: f64 = 0.15;
+const INTEGRAL_LOWER_CLEAR: f64 = 0.18;
+const INTEGRAL_UPPER_X: f64 = 0.25;
+const INTEGRAL_UPPER_RISE: f64 = 1.4;
+/// Lean of the integral sign once written, like a long s: the tangent of
+/// 12 degrees from the vertical. A pen that leans more keeps its own lean.
+const INTEGRAL_LEAN: f64 = 0.2126;
+/// Room above the content of a radical, superscripts included, to its bar.
+const ROOT_CLEAR: f64 = 0.3;
+/// Space between a differential d and its variable (d x), in x-heights.
+const DIFFERENTIAL_GAP: f64 = 0.23;
 /// Height of the integral sign in glyph scale and of its centre above the
 /// baseline, in x-heights.
 const INTEGRAL_HEIGHT: f64 = 2.64;
@@ -604,6 +615,12 @@ impl Layout<'_> {
         }
     }
 
+    /// Horizontal offset that keeps a point `dy` below another at the same
+    /// written distance once the pen's shear is applied.
+    fn unlean(&self, dy: f64) -> f64 {
+        self.options.pen.slant * dy / self.options.pen.width
+    }
+
     fn label(&self, index: u32) -> String {
         self.symbols[index as usize].label.clone()
     }
@@ -626,10 +643,29 @@ impl Layout<'_> {
             .map(|(node, part)| part.is_none().then(|| self.label(node.head())))
             .collect();
         let extents = delimiter_extents(&labels, &parts, scale);
+        // A d after an integral sign and before a single letter is a
+        // differential: it stays close to its variable.
+        let plain = |node: &Numbered| match node {
+            Numbered::Symbol {
+                index,
+                sub: None,
+                sup: None,
+            } => Some(self.label(*index)),
+            _ => None,
+        };
+        let differential: Vec<bool> = (0..nodes.len())
+            .map(|i| {
+                let letter = |node: &Numbered| matches!(node, Numbered::Symbol { index, .. }
+                    if { let l = self.label(*index); l.len() == 1 && l.as_bytes()[0].is_ascii_alphabetic() });
+                plain(&nodes[i]).as_deref() == Some("d")
+                    && nodes.get(i + 1).is_some_and(letter)
+                    && nodes[..i].iter().any(|n| matches!(n, Numbered::Symbol { index, .. } if self.label(*index) == "\\int"))
+            })
+            .collect();
         let mut row: Option<Ink> = None;
         let mut previous_wide = 0.;
         let mut previous_open = false;
-        for ((node, part), (top, bottom)) in nodes.iter().zip(parts).zip(extents) {
+        for (i, ((node, part), (top, bottom))) in nodes.iter().zip(parts).zip(extents).enumerate() {
             let mut ink = match part {
                 Some(ink) => ink,
                 None => {
@@ -657,7 +693,11 @@ impl Layout<'_> {
             } else {
                 0.
             };
-            let mut gap = (GAP + wide.max(previous_wide) + inside) * H * scale;
+            let mut gap = if i > 0 && differential[i - 1] {
+                DIFFERENTIAL_GAP * H * scale
+            } else {
+                (GAP + wide.max(previous_wide) + inside) * H * scale
+            };
             gap += self.jitter(0.06 * H * scale);
             let baseline = self.jitter(0.04 * H * scale);
             match row.as_mut() {
@@ -715,8 +755,16 @@ impl Layout<'_> {
             } else {
                 (1.1, AXIS)
             };
+            // The integral leans by itself as much as the pen's shear leaves
+            // to reach INTEGRAL_LEAN.
+            let lean = if label == "\\int" {
+                (INTEGRAL_LEAN - self.options.pen.slant / self.options.pen.width).max(0.)
+            } else {
+                0.
+            };
             grid_strokes(variants[variant], |x, y| {
-                (x * K * size * height, axis * size + y * K * size * height)
+                let y = y * K * size * height;
+                (x * K * size * height - y * lean, axis * size + y)
             })
         } else if count > 0 {
             // Letters and digits with their own variants keep the cursive
@@ -799,19 +847,14 @@ impl Layout<'_> {
                     base.bottom + 0.2 * H * scale - ink.top,
                 );
             } else if label == "\\int" {
-                // Right of the lower hook, ending near the sign's foot.
-                let foot = base.bottom - 0.4 * (base.bottom - base.top);
-                let x = base
-                    .items
-                    .iter()
-                    .flat_map(|item| &item.points)
-                    .filter(|p| p.1 >= foot)
-                    .fold(base.x0, |x, p| x.max(p.0));
-                ink.translate(
-                    x + INTEGRAL_LOWER_X * H * scale - ink.x0,
-                    base.bottom + 0.45 * (ink.bottom - ink.top) - ink.bottom
-                        + self.jitter(0.05 * H * scale),
-                );
+                // Just right of the foot end of the stroke.
+                // Under the foot, starting just right of the foot end.
+                let foot = *base.items[0].points.last().expect("the sign has ink");
+                let top =
+                    base.bottom + INTEGRAL_LOWER_CLEAR * H * scale + self.jitter(0.04 * H * scale);
+                let middle = top + (ink.bottom - ink.top) / 2.;
+                let x = foot.0 + INTEGRAL_LOWER_X * H * scale + self.unlean(middle - foot.1);
+                ink.translate(x - ink.x0, top - ink.top);
             } else {
                 let x = base.x1 + SUB_GAP * H * scale;
                 let baseline = SUB_DROP * H * scale
@@ -829,13 +872,14 @@ impl Layout<'_> {
                     centre - (ink.x0 + ink.x1) / 2.,
                     base.top - 0.2 * H * scale - ink.bottom,
                 );
+            } else if label == "\\int" {
+                // Just right of the top hook end of the stroke.
+                let hook = base.items[0].points[0];
+                let y = hook.1 - INTEGRAL_UPPER_RISE * H * scale + self.jitter(0.05 * H * scale);
+                let x = hook.0 + INTEGRAL_UPPER_X * H * scale + self.unlean(y - hook.1);
+                ink.translate(x - ink.x0, y - (ink.top + ink.bottom) / 2.);
             } else {
-                let gap = if label == "\\int" {
-                    INTEGRAL_UPPER_X
-                } else {
-                    SUP_GAP
-                };
-                let x = base.x1 + gap * H * scale;
+                let x = base.x1 + SUP_GAP * H * scale;
                 let top = base.top.min(-H * scale);
                 let baseline = top - SUP_CLEAR * H * scale + self.jitter(0.05 * H * scale);
                 ink.translate(x - ink.x0, baseline);
@@ -922,7 +966,7 @@ impl Layout<'_> {
         let mut inside = self.row(radicand, scale)?;
         let left = 0.6 * H * scale;
         inside.translate(left + 0.12 * H * scale - inside.x0, 0.);
-        let top = inside.top - 0.18 * H * scale;
+        let top = inside.top - ROOT_CLEAR * H * scale;
         let bottom = inside.bottom.max(0.) + 0.08 * H * scale;
         let end = inside.x1 + 0.12 * H * scale;
         let tick = [
