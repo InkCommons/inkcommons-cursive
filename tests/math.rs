@@ -342,23 +342,152 @@ fn a_formula_keeps_one_form_per_symbol() {
     }
 }
 
+/// First and last pen samples of symbol `symbol`: for an integral sign,
+/// its top hook end and its foot end.
+fn ends(gesture: &FormulaGesture, symbol: u32) -> ((f64, f64), (f64, f64)) {
+    let mut points = gesture.points.iter().filter(|p| p.letter == symbol);
+    let first = points.next().unwrap();
+    let last = points.next_back().unwrap();
+    ((first.x, first.y), (last.x, last.y))
+}
+
 #[test]
-fn integral_limits_sit_at_its_foot_and_head() {
+fn integral_bounds_start_at_the_ends_of_the_sign() {
+    let h = FORMULA_X_HEIGHT;
     let formula = [scripted("\\int", Some("0"), Some("1")), s("x")];
-    for seed in 0..16 {
-        let gesture = layout_formula(&formula, seed, &FormulaOptions::default()).unwrap();
-        let (sign, lower, upper) = (
-            bounds(&gesture, 0),
-            bounds(&gesture, 1),
-            bounds(&gesture, 2),
-        );
-        let height = sign.3 - sign.2;
-        // The lower limit ends near the foot of the sign, right of its stem.
-        assert!((lower.3 - sign.3).abs() < 0.2 * height, "seed {seed}");
-        assert!(lower.0 > sign.0 + 0.3 * (sign.1 - sign.0), "seed {seed}");
-        // The upper limit starts near the head, right of the sign.
-        assert!(upper.2 < sign.2 + 0.3 * height, "seed {seed}");
-        assert!(upper.0 > lower.0, "seed {seed}");
+    for options in pens() {
+        for seed in 0..16 {
+            let gesture = layout_formula(&formula, seed, &options).unwrap();
+            let (hook, foot) = ends(&gesture, 0);
+            let (sign, lower, upper) = (
+                bounds(&gesture, 0),
+                bounds(&gesture, 1),
+                bounds(&gesture, 2),
+            );
+            // The lower bound starts just right of the foot end, under the sign.
+            assert!(
+                (lower.0 - foot.0).abs() < 0.3 * h,
+                "seed {seed}: {lower:?} {foot:?}"
+            );
+            assert!(lower.2 > sign.3, "seed {seed}");
+            // The upper bound starts just right of the hook end, above the sign.
+            assert!(
+                (upper.0 - hook.0).abs() < 0.3 * h,
+                "seed {seed}: {upper:?} {hook:?}"
+            );
+            assert!(upper.3 < sign.2 + 0.3 * (sign.3 - sign.2), "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn the_integral_sign_leans_like_a_long_s() {
+    for options in pens() {
+        for seed in 0..16 {
+            let gesture = layout_formula_latex("\\int x", seed, &options).unwrap();
+            let stroke: Vec<(f64, f64)> = gesture
+                .points
+                .iter()
+                .filter(|p| p.letter == 0)
+                .map(|p| (p.x, p.y))
+                .collect();
+            // The main axis: a least-squares line x = a + b y through the
+            // middle of the stroke.
+            let middle = &stroke[stroke.len() / 5..stroke.len() * 4 / 5];
+            let n = middle.len() as f64;
+            let (my, mx) = middle
+                .iter()
+                .fold((0., 0.), |(a, b), p| (a + p.1 / n, b + p.0 / n));
+            let (sxy, syy) = middle.iter().fold((0., 0.), |(a, b), p| {
+                (a + (p.0 - mx) * (p.1 - my), b + (p.1 - my).powi(2))
+            });
+            // y grows downwards: a top leaning right has a negative slope.
+            let lean = (-sxy / syy).atan().to_degrees();
+            assert!((8. ..=18.).contains(&lean), "seed {seed}: {lean}");
+        }
+    }
+}
+
+#[test]
+fn radical_bars_clear_the_superscripts_beneath() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for source in [
+            "\\sqrt{x^{2}+1}",
+            "\\sqrt{a^{2}+b^{2}}",
+            "\\frac{\\sqrt{x^2+1}}{3\\sqrt{x}}",
+        ] {
+            for seed in 0..16 {
+                let gesture = layout_formula_latex(source, seed, &options).unwrap();
+                for (root, symbol) in gesture.symbols.iter().enumerate() {
+                    if symbol.label != "\\sqrt" {
+                        continue;
+                    }
+                    // Everything under the radical: its radicand and all it holds.
+                    let mut inside: Vec<u32> = gesture
+                        .edges
+                        .iter()
+                        .filter(|e| {
+                            e.parent == root as u32 && e.relation == FormulaRelation::Inside
+                        })
+                        .map(|e| e.child)
+                        .collect();
+                    let mut i = 0;
+                    while i < inside.len() {
+                        let parent = inside[i];
+                        inside.extend(
+                            gesture
+                                .edges
+                                .iter()
+                                .filter(|e| e.parent == parent)
+                                .map(|e| e.child),
+                        );
+                        i += 1;
+                    }
+                    let bar = bounds(&gesture, root as u32).2;
+                    for &child in &inside {
+                        let top = bounds(&gesture, child).2;
+                        assert!(
+                            top - bar > 0.2 * h,
+                            "{source} seed {seed}: symbol {child} {top} {bar}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_differential_d_stays_close_to_its_variable() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..16 {
+            let gesture =
+                layout_formula_latex("\\int_0^1x\\,\\mathrm{d}x", seed, &options).unwrap();
+            let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+            let d = labels.iter().position(|&l| l == "d").unwrap() as u32;
+            let span = |i: u32| {
+                let b = bounds(&gesture, i);
+                (b.0, b.1)
+            };
+            let (before, var, dee) = (span(d - 1), span(d + 1), span(d));
+            let (gap_before, gap_after) = (dee.0 - before.1, var.0 - dee.1);
+            assert!(
+                gap_after > 0.05 * h && gap_after < 0.4 * h,
+                "seed {seed}: {gap_after}"
+            );
+            assert!(
+                gap_before > gap_after + 0.1 * h,
+                "seed {seed}: {gap_before} {gap_after}"
+            );
+            // d and x are two symbols: no stroke runs from one to the other.
+            for pair in gesture.points.windows(2) {
+                if pair[0].letter == d && pair[1].letter == d + 1 {
+                    assert_eq!(pair[1].pen_down, 0, "seed {seed}");
+                }
+            }
+        }
     }
 }
 
@@ -544,7 +673,12 @@ fn fraction_bars_lie_on_the_equals_midline() {
 fn numerator_and_denominator_are_centred_on_the_bar() {
     let h = FORMULA_X_HEIGHT;
     for options in pens() {
-        for source in ["\\frac{x^{2}+1}{3}", "\\frac{1}{a+b}", "\\frac{a}{b}"] {
+        for source in [
+            "\\frac{x^{2}+1}{3}",
+            "\\frac{3}{4+2}",
+            "\\frac{1}{a+b}",
+            "\\frac{a}{b}",
+        ] {
             for seed in 0..16 {
                 let gesture = layout_formula_latex(source, seed, &options).unwrap();
                 let centre = |i: usize| {
@@ -566,6 +700,20 @@ fn numerator_and_denominator_are_centred_on_the_bar() {
                     .child as usize;
                 let n = gesture.symbols.len();
                 let (top, bottom): (Vec<usize>, Vec<usize>) = (1..n).partition(|&i| i < below);
+                // The bar runs past the wider part by about as much on each side.
+                let bar = bounds(&gesture, 0);
+                let edges = |row: &[usize]| {
+                    row.iter()
+                        .map(|&i| bounds(&gesture, i as u32))
+                        .fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s.0), b.max(s.1)))
+                };
+                let (t, b) = (edges(&top), edges(&bottom));
+                let wide = if t.1 - t.0 > b.1 - b.0 { t } else { b };
+                let (left, right) = (wide.0 - bar.0, bar.1 - wide.1);
+                assert!(
+                    (left - right).abs() < 0.15 * h,
+                    "{source} seed {seed}: {left} {right}"
+                );
                 for (name, row) in [("numerator", &top), ("denominator", &bottom)] {
                     let off = row_centre(row) - centre(0);
                     assert!(off.abs() < 0.06 * h, "{source} {name} seed {seed}: {off}");

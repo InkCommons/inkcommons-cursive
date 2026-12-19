@@ -1,0 +1,656 @@
+//! Review sheets of the formula layout: numbered formulas by category, each
+//! with its LaTeX, a typeset reference (MathML) and the handwritten ink for
+//! two seeds and several hands, optionally side by side for several
+//! revisions of this repository.
+//!
+//! ```text
+//! cargo run --release --example review_sheet -- --out DIR \
+//!     [--rev main --rev HEAD] [--hand connected --hand manuscript] \
+//!     [--font STIXTwoMath-Regular.woff2] [--pdf --chrome PATH]
+//! ```
+//!
+//! Without `--rev` the sheet shows this build. With `--rev`, each revision
+//! is exported with `git archive`, this file is copied into it and built
+//! there, so revisions older than this example can be compared. `--font`
+//! embeds a maths font (STIX Two Math, SIL OFL 1.1) for the reference;
+//! otherwise the browser's maths font is used. `--pdf` prints the sheet to
+//! `review-sheet.pdf` (A4 landscape) with a headless Chromium.
+//!
+//! The formulas are the project's own examples (CC0).
+
+use inkcommons_cursive::{
+    layout_formula_latex, parse_formula_latex, FormulaNode, FormulaOptions, FrenchHand,
+};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const SEEDS: [u64; 2] = [7, 11];
+/// SVG pixels per output unit (the x-height is 0.42 units).
+const PX: f64 = 40.;
+
+const SHEET: &[(&str, &[&str])] = &[
+    (
+        "Fractions",
+        &[
+            "\\frac{a}{b}",
+            "\\frac{3}{4+2}",
+            "\\frac{x^{2}+1}{3}",
+            "\\frac{1}{x}",
+            "\\frac{a+b}{c-d}",
+            "\\frac{\\frac{1}{2}}{3}",
+            "\\frac{1}{1+\\frac{1}{x}}",
+            "\\frac{2x-1}{x+3}=0",
+            "\\frac{a}{b}+\\frac{c}{d}=\\frac{ad+bc}{bd}",
+        ],
+    ),
+    (
+        "Powers and indices",
+        &[
+            "x^{2}+1",
+            "x^{2}+y^{2}=1",
+            "a_{n}",
+            "u_{n+1}=2u_{n}",
+            "e^{-x}",
+            "x_{1}^{2}",
+            "2^{10}=1024",
+            "(a+b)^{2}=a^{2}+2ab+b^{2}",
+            "A^{2}+B^{2}",
+        ],
+    ),
+    (
+        "Roots",
+        &[
+            "\\sqrt{2}",
+            "\\sqrt{x^{2}+1}>x",
+            "\\sqrt[3]{8}=2",
+            "\\sqrt{a^{2}+b^{2}}",
+            "\\frac{\\sqrt{x^2+1}}{3\\sqrt{x}}",
+            "\\sqrt{\\frac{a}{b}}",
+            "x=\\frac{-b+\\sqrt{\\Delta}}{2a}",
+        ],
+    ),
+    (
+        "Integrals",
+        &[
+            "\\int_0^1x\\,\\mathrm{d}x=\\frac{1}{2}",
+            "\\int_0^{\\infty}\\!f\\left(x\\right)\\,\\mathrm{d}x",
+            "\\int_{a}^{b}f(t)\\,\\mathrm{d}t",
+            "\\int_{0}^{1}\\frac{1}{1+x^{2}}\\,\\mathrm{d}x",
+            "\\int x^{2}\\,\\mathrm{d}x=\\frac{x^{3}}{3}",
+            "\\int_{-1}^{1}|x|\\,\\mathrm{d}x=1",
+            "\\frac{\\sqrt{x^2+1}}{3\\sqrt{x}}.\\int_0^{\\infty}\\!f\\left(x\\right)\\,\\mathrm{d}x",
+        ],
+    ),
+    (
+        "Sums, limits, products",
+        &[
+            "\\sum_{i=1}^{n}i=\\frac{n(n+1)}{2}",
+            "\\sum_{k=1}^{n}k^{2}",
+            "\\prod_{i=1}^{n}a_{i}",
+            "\\lim_{x\\to0}\\frac{\\sin x}{x}=1",
+            "\\lim_{n\\to\\infty}u_{n}=0",
+            "\\sum_{n=0}^{\\infty}\\frac{1}{2^{n}}=2",
+            "\\lim_{x\\to+\\infty}e^{-x}=0",
+        ],
+    ),
+    (
+        "Functions",
+        &[
+            "\\sin x",
+            "\\cos^{2}x+\\sin^{2}x=1",
+            "\\ln(xy)=\\ln x+\\ln y",
+            "\\exp(x)=e^{x}",
+            "\\log_{10}(100)=2",
+            "\\tan\\theta",
+            "f(x)=3x^{2}-2x+1",
+            "f'(x)=6x-2",
+            "\\cos(2x)",
+        ],
+    ),
+    (
+        "Greek letters",
+        &[
+            "\\alpha+\\beta=\\gamma",
+            "\\Delta=b^{2}-4ac",
+            "2\\pi r",
+            "\\sigma^{2}",
+            "\\omega t+\\phi",
+            "\\epsilon>0",
+            "\\lambda\\mu",
+        ],
+    ),
+    (
+        "Relations",
+        &[
+            "a=b",
+            "x\\leq3",
+            "y\\geq0",
+            "x\\neq0",
+            "\\pi\\approx3,14",
+            "a<b",
+            "0\\leq x\\leq1",
+            "|2x+1|\\le5",
+        ],
+    ),
+    (
+        "Brackets",
+        &[
+            "(x+1)(x-1)",
+            "[0;1]",
+            "\\{1,2,3\\}",
+            "f\\left(\\frac{1}{x}\\right)",
+            "2(3+(4-1))",
+            "\\left(\\frac{a}{b}\\right)^{2}",
+            "[a,b]",
+        ],
+    ),
+    (
+        "Absolute values",
+        &[
+            "|x|",
+            "|x-1|<2",
+            "\\left|\\frac{a}{b}\\right|",
+            "|x|=\\sqrt{x^{2}}",
+        ],
+    ),
+    ("Arrows", &["u_{n}\\to0", "x\\to+\\infty", "\\vec{u}"]),
+    (
+        "Units and decimals",
+        &[
+            "3,5\\,\\mathrm{cm}",
+            "g=9,81",
+            "U=RI",
+            "E=mc^{2}",
+            "P=UI",
+            "0,5\\times4=2",
+        ],
+    ),
+    (
+        "Long lines",
+        &[
+            "(a+b)^{3}=a^{3}+3a^{2}b+3ab^{2}+b^{3}",
+            "x^{2}-5x+6=(x-2)(x-3)",
+            "\\frac{1}{2}+\\frac{1}{4}+\\frac{1}{8}+\\frac{1}{16}=\\frac{15}{16}",
+        ],
+    ),
+];
+
+fn formulas() -> Vec<(&'static str, &'static str)> {
+    SHEET
+        .iter()
+        .flat_map(|(category, list)| list.iter().map(move |latex| (*category, *latex)))
+        .collect()
+}
+
+/// One handwritten formula as an SVG, or the engine's error.
+fn ink(latex: &str, hand: FrenchHand, seed: u64) -> String {
+    let options = FormulaOptions {
+        pen: hand.pen(),
+        hand,
+        ..FormulaOptions::default()
+    };
+    let gesture = match layout_formula_latex(latex, seed, &options) {
+        Ok(gesture) => gesture,
+        Err(error) => {
+            return format!(
+                "<span class=\"error\">{}</span>",
+                escape(&format!("{error:?}"))
+            )
+        }
+    };
+    let points = &gesture.points;
+    if points.is_empty() {
+        return "<span class=\"error\">no ink</span>".into();
+    }
+    let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for p in points {
+        (x0, x1, y0, y1) = (x0.min(p.x), x1.max(p.x), y0.min(p.y), y1.max(p.y));
+    }
+    let pad = 0.1;
+    let (w, h) = ((x1 - x0 + 2. * pad) * PX, (y1 - y0 + 2. * pad) * PX);
+    // Pen samples closer than half a pixel to the last one kept add nothing.
+    let mut path = String::new();
+    let mut last = (f64::MAX, f64::MAX);
+    for (i, p) in points.iter().enumerate() {
+        let (x, y) = ((p.x - x0 + pad) * PX, (p.y - y0 + pad) * PX);
+        let end = points.get(i + 1).is_none_or(|q| q.pen_down == 0);
+        if p.pen_down == 0 {
+            let _ = write!(path, "M{x:.1} {y:.1}");
+        } else if end || (x - last.0).hypot(y - last.1) >= 0.5 {
+            let _ = write!(path, "L{x:.1} {y:.1}");
+        } else {
+            continue;
+        }
+        last = (x, y);
+    }
+    let baseline = (0. - y0 + pad) * PX;
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w:.0}\" height=\"{h:.0}\" viewBox=\"0 0 {w:.1} {h:.1}\">\
+<line class=\"base\" x1=\"0\" x2=\"{w:.1}\" y1=\"{baseline:.1}\" y2=\"{baseline:.1}\"/>\
+<path d=\"{path}\"/></svg>"
+    )
+}
+
+/// The ink cells of every formula, hand and seed, one per line.
+fn dump(hands: &[FrenchHand]) -> String {
+    let mut out = String::new();
+    for (i, (_, latex)) in formulas().iter().enumerate() {
+        for &hand in hands {
+            for seed in SEEDS {
+                let _ = writeln!(
+                    out,
+                    "{i}\t{}\t{seed}\t{}",
+                    hand.name(),
+                    ink(latex, hand, seed)
+                );
+            }
+        }
+    }
+    out
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// MathML of a label of the maths vocabulary.
+fn token(label: &str) -> String {
+    let symbol = |s: &str| format!("<mo>{s}</mo>");
+    match label {
+        "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" => {
+            format!("<mi>{}</mi><mo>&#x2061;</mo>", &label[1..])
+        }
+        "\\lim" => "<mo movablelimits=\"true\">lim</mo>".into(),
+        "\\sum" => symbol("∑"),
+        "\\prod" => symbol("∏"),
+        "\\int" => symbol("∫"),
+        "-" => symbol("−"),
+        "\\pm" => symbol("±"),
+        "\\times" => symbol("×"),
+        "\\div" => symbol("÷"),
+        "\\cdot" => symbol("⋅"),
+        "'" => symbol("′"),
+        "\\neq" => symbol("≠"),
+        "\\leq" => symbol("⩽"),
+        "\\geq" => symbol("⩾"),
+        "\\approx" => symbol("≈"),
+        "\\to" => symbol("→"),
+        "\\{" => "<mo stretchy=\"false\">{</mo>".into(),
+        "\\}" => "<mo stretchy=\"false\">}</mo>".into(),
+        "<" => symbol("&lt;"),
+        ">" => symbol("&gt;"),
+        "(" | ")" | "[" | "]" | "|" => format!("<mo stretchy=\"false\">{label}</mo>"),
+        "+" | "=" | "/" | "!" | "," | "." => symbol(label),
+        _ if label.starts_with('\\') => {
+            let greek = match &label[1..] {
+                "infty" => "∞",
+                "alpha" => "α",
+                "beta" => "β",
+                "gamma" => "γ",
+                "delta" => "δ",
+                "epsilon" => "ε",
+                "theta" => "θ",
+                "lambda" => "λ",
+                "mu" => "μ",
+                "pi" => "π",
+                "rho" => "ρ",
+                "sigma" => "σ",
+                "tau" => "τ",
+                "phi" => "φ",
+                "omega" => "ω",
+                "Delta" => "Δ",
+                "Sigma" => "Σ",
+                "Pi" => "Π",
+                "Omega" => "Ω",
+                other => other,
+            };
+            let variant = if greek.chars().next().is_some_and(char::is_uppercase) {
+                " mathvariant=\"normal\""
+            } else {
+                ""
+            };
+            format!("<mi{variant}>{greek}</mi>")
+        }
+        _ if label.chars().all(|c| c.is_ascii_digit()) => format!("<mn>{label}</mn>"),
+        _ => format!("<mi>{}</mi>", escape(label)),
+    }
+}
+
+fn mathml_row(row: &[FormulaNode]) -> String {
+    let mut out = String::from("<mrow>");
+    for node in row {
+        out += &mathml(node);
+    }
+    out + "</mrow>"
+}
+
+fn mathml(node: &FormulaNode) -> String {
+    match node {
+        FormulaNode::Symbol { label, sub, sup } => {
+            let base = token(label);
+            let limits = matches!(label.as_str(), "\\sum" | "\\prod" | "\\lim");
+            let (under, over) = if limits {
+                ("munder", "mover")
+            } else {
+                ("msub", "msup")
+            };
+            let both = if limits { "munderover" } else { "msubsup" };
+            match (sub, sup) {
+                (None, None) => base,
+                (Some(s), None) => format!("<{under}>{base}{}</{under}>", mathml_row(s)),
+                (None, Some(s)) => format!("<{over}>{base}{}</{over}>", mathml_row(s)),
+                (Some(a), Some(b)) => {
+                    format!("<{both}>{base}{}{}</{both}>", mathml_row(a), mathml_row(b))
+                }
+            }
+        }
+        FormulaNode::Fraction {
+            numerator,
+            denominator,
+        } => format!(
+            "<mfrac>{}{}</mfrac>",
+            mathml_row(numerator),
+            mathml_row(denominator)
+        ),
+        FormulaNode::Root {
+            index,
+            radicand,
+            sub,
+            sup,
+        } => {
+            let root = match index {
+                Some(index) => format!(
+                    "<mroot>{}{}</mroot>",
+                    mathml_row(radicand),
+                    mathml_row(index)
+                ),
+                None => format!("<msqrt>{}</msqrt>", mathml_row(radicand)),
+            };
+            match (sub, sup) {
+                (None, None) => root,
+                (Some(s), None) => format!("<msub>{root}{}</msub>", mathml_row(s)),
+                (None, Some(s)) => format!("<msup>{root}{}</msup>", mathml_row(s)),
+                (Some(a), Some(b)) => format!(
+                    "<msubsup>{root}{}{}</msubsup>",
+                    mathml_row(a),
+                    mathml_row(b)
+                ),
+            }
+        }
+    }
+}
+
+fn reference(latex: &str) -> String {
+    match parse_formula_latex(latex) {
+        Ok(row) => format!(
+            "<math display=\"block\" alttext=\"{}\">{}</math>",
+            escape(latex),
+            mathml_row(&row)
+        ),
+        Err(error) => format!(
+            "<span class=\"error\">{}</span>",
+            escape(&format!("{error:?}"))
+        ),
+    }
+}
+
+/// Ink cells of one revision: (formula, hand, seed) → SVG or error.
+type Cells = std::collections::HashMap<(usize, String, u64), String>;
+
+fn parse_dump(text: &str) -> Cells {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(4, '\t');
+            let i = parts.next()?.parse().ok()?;
+            let hand = parts.next()?.to_string();
+            let seed = parts.next()?.parse().ok()?;
+            Some(((i, hand, seed), parts.next()?.to_string()))
+        })
+        .collect()
+}
+
+fn run(command: &mut Command) -> Result<Vec<u8>, String> {
+    let output = command.output().map_err(|e| format!("{command:?}: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "{command:?} failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
+    }
+    Ok(output.stdout)
+}
+
+/// Build this example at `rev` and return its cells and short commit.
+fn cells_at(rev: &str, hands: &[String], work: &Path) -> Result<(Cells, String), String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let commit = String::from_utf8_lossy(&run(Command::new("git").current_dir(root).args([
+        "rev-parse",
+        "--short",
+        &format!("{rev}^{{commit}}"),
+    ]))?)
+    .trim()
+    .to_string();
+    let tree = work.join(format!("rev-{commit}"));
+    if !tree.join("Cargo.toml").exists() {
+        std::fs::create_dir_all(&tree).map_err(|e| e.to_string())?;
+        let archive = run(Command::new("git").current_dir(root).args([
+            "archive",
+            &commit,
+            "src",
+            "examples",
+            "Cargo.toml",
+            "Cargo.lock",
+            "LICENSE",
+        ]))?;
+        let mut tar = Command::new("tar")
+            .args(["-x", "-C"])
+            .arg(&tree)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        std::io::Write::write_all(tar.stdin.as_mut().unwrap(), &archive)
+            .map_err(|e| e.to_string())?;
+        if !tar.wait().map_err(|e| e.to_string())?.success() {
+            return Err("tar failed".into());
+        }
+    }
+    std::fs::copy(
+        root.join("examples/review_sheet.rs"),
+        tree.join("examples/review_sheet.rs"),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    command
+        .current_dir(&tree)
+        .env("CARGO_TARGET_DIR", work.join(format!("target-{commit}")))
+        .args([
+            "run",
+            "--quiet",
+            "--release",
+            "--example",
+            "review_sheet",
+            "--",
+            "--dump",
+        ]);
+    for hand in hands {
+        command.args(["--hand", hand]);
+    }
+    let text = String::from_utf8(run(&mut command)?).map_err(|e| e.to_string())?;
+    Ok((parse_dump(&text), commit))
+}
+
+fn hand_by_name(name: &str) -> Option<FrenchHand> {
+    (0..32)
+        .filter_map(FrenchHand::from_id)
+        .find(|hand| hand.name() == name)
+}
+
+const STYLE: &str = "
+@page { size: A4 landscape; margin: 10mm; }
+body { font: 12px/1.35 system-ui, sans-serif; color: #1a1a1a; margin: 16px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 18px 0 6px; break-after: avoid; }
+p.meta { color: #555; margin: 0 0 8px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #ccc; padding: 4px 6px; vertical-align: top; }
+th { background: #f3f3f3; text-align: left; }
+tr { break-inside: avoid; }
+td.n { font-weight: 700; white-space: nowrap; }
+td.latex code { font-size: 11px; word-break: break-all; }
+td.ref math { font-family: 'STIX Two Math', math; font-size: 20px; }
+.inks { display: grid; grid-template-columns: repeat(2, auto); justify-content: start; gap: 6px 14px; }
+figure { margin: 0; }
+figcaption { font-size: 10px; color: #666; }
+svg { max-width: 240px; height: auto; display: block; }
+svg path { fill: none; stroke: #111; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+svg line.base { stroke: #9cc3e6; stroke-width: 0.6; }
+.error { color: #b00020; font-size: 11px; }
+";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let value = |flag: &str| -> Vec<String> {
+        args.windows(2)
+            .filter(|w| w[0] == flag)
+            .map(|w| w[1].clone())
+            .collect()
+    };
+    let mut hands = value("--hand");
+    if hands.is_empty() {
+        hands = vec!["connected".into(), "manuscript".into()];
+    }
+    let parsed: Vec<FrenchHand> = hands
+        .iter()
+        .map(|name| hand_by_name(name).unwrap_or_else(|| panic!("unknown hand {name}")))
+        .collect();
+    if args.iter().any(|a| a == "--dump") {
+        print!("{}", dump(&parsed));
+        return;
+    }
+    let out = PathBuf::from(
+        value("--out")
+            .pop()
+            .unwrap_or_else(|| "review-sheet".into()),
+    );
+    std::fs::create_dir_all(&out).expect("output directory");
+    let revs = value("--rev");
+    let mut columns: Vec<(String, Cells)> = Vec::new();
+    if revs.is_empty() {
+        columns.push(("this build".into(), parse_dump(&dump(&parsed))));
+    } else {
+        let work = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/review-sheet");
+        for rev in &revs {
+            eprintln!("building {rev}…");
+            let (cells, commit) = cells_at(rev, &hands, &work).unwrap_or_else(|e| panic!("{e}"));
+            columns.push((format!("{rev} ({commit})"), cells));
+        }
+    }
+    let font = value("--font").pop().map(|path| {
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        format!(
+            "@font-face {{ font-family: 'STIX Two Math'; src: url(data:font/woff2;base64,{}) format('woff2'); }}",
+            base64(&bytes)
+        )
+    });
+    let list = formulas();
+    let mut html = String::new();
+    let _ = write!(
+        html,
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Formula review sheet</title>\
+<style>{}{STYLE}</style></head><body><h1>Formula review sheet</h1>\
+<p class=\"meta\">{} formulas · seeds {} · hands: {} · columns: {}. The blue line is the formula's baseline.</p>",
+        font.unwrap_or_default(),
+        list.len(),
+        SEEDS.map(|s| s.to_string()).join(", "),
+        escape(&hands.join(", ")),
+        escape(&columns.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(" | ")),
+    );
+    let mut current = "";
+    for (i, (category, latex)) in list.iter().enumerate() {
+        if *category != current {
+            if !current.is_empty() {
+                html += "</table>";
+            }
+            current = category;
+            let _ = write!(
+                html,
+                "<h2>{}</h2><table><tr><th>#</th><th>LaTeX</th><th>Reference</th>",
+                escape(category)
+            );
+            for (name, _) in &columns {
+                let _ = write!(html, "<th>{}</th>", escape(name));
+            }
+            html += "</tr>";
+        }
+        let _ = write!(
+            html,
+            "<tr><td class=\"n\">#{}</td><td class=\"latex\"><code>{}</code></td><td class=\"ref\">{}</td>",
+            i + 1,
+            escape(latex),
+            reference(latex)
+        );
+        for (_, cells) in &columns {
+            html += "<td><div class=\"inks\">";
+            for hand in &hands {
+                for seed in SEEDS {
+                    let cell = cells
+                        .get(&(i, hand.clone(), seed))
+                        .map(String::as_str)
+                        .unwrap_or("<span class=\"error\">missing</span>");
+                    let _ = write!(
+                        html,
+                        "<figure>{cell}<figcaption>{} · seed {seed}</figcaption></figure>",
+                        escape(hand)
+                    );
+                }
+            }
+            html += "</div></td>";
+        }
+        html += "</tr>";
+    }
+    html += "</table></body></html>\n";
+    let page = out.join("review-sheet.html");
+    std::fs::write(&page, html).expect("write the sheet");
+    println!("{}", page.display());
+    if args.iter().any(|a| a == "--pdf") {
+        let chrome = value("--chrome")
+            .pop()
+            .or_else(|| std::env::var("CHROME").ok())
+            .unwrap_or_else(|| "chromium".into());
+        let pdf = out.join("review-sheet.pdf");
+        let page = std::fs::canonicalize(&page).expect("sheet path");
+        run(Command::new(&chrome).args([
+            "--headless",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--no-pdf-header-footer",
+            &format!("--print-to-pdf={}", pdf.display()),
+            &format!("file://{}", page.display()),
+        ]))
+        .unwrap_or_else(|e| panic!("{e}"));
+        println!("{}", pdf.display());
+    }
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | (b as u32) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(TABLE[(n >> (18 - 6 * i)) as usize & 63] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
