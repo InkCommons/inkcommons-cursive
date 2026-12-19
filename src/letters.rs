@@ -196,6 +196,15 @@ pub(crate) fn glyph(
     if matches!(letter, 'l' | 'k' | 'b' | 'h' | 'f') {
         let height = ruling.map_or(2.75, |p| p.upper_height);
         match hand {
+            _ if letter == 'f' && school.is_some_and(|s| s.hooked_f()) => {
+                // Model B, p. 24 and ductus p. 31: start on a hook turned to
+                // the right, as high as t, then descend. The planner lifts
+                // before this f, so it never has an entry stroke.
+                let top = ruling.map_or(1.94, |p| p.t_height);
+                start = (0.87, top - 0.05);
+                c(0.83, top - 0.01, 0.78, top, 0.72, top);
+                c(0.62, top, 0.55, top - 0.22, 0.55, top - 0.55);
+            }
             _ if school.is_some_and(|s| !s.upper_loops) => {
                 if direct {
                     start = (0.55, height);
@@ -301,13 +310,17 @@ pub(crate) fn glyph(
         c(x + 0.70, 0.83, x + 0.83, 0.81, x + 1.01, 0.77);
     };
     let depth = ruling.map_or(1.63, |p| p.lower_depth);
+    // Model B ends its unlooped descenders with a hook to the left.
+    let left_hook = |c: &mut dyn FnMut(f64, f64, f64, f64, f64, f64), x: f64| {
+        c(x, -depth, x - 0.31, -depth, x - 0.52, -depth);
+    };
     let descend = |c: &mut dyn FnMut(f64, f64, f64, f64, f64, f64), x: f64| {
         if let Some(s) = school.filter(|s| !s.lower_loops) {
             let hooked = s.lower_hook;
             let stem = if hooked { -depth * 0.70 } else { -depth };
             c(x, 0.34, x, stem * 0.5, x, stem);
             if hooked {
-                c(x, -depth, x - 0.31, -depth, x - 0.52, -depth);
+                left_hook(c, x);
             }
             if !terminal && !s.no_join_after.contains(letter) {
                 if hooked {
@@ -330,11 +343,14 @@ pub(crate) fn glyph(
     if let Some(s) = school.filter(|s| !s.lower_loops) {
         if matches!(letter, 'g' | 'j' | 'y' | 'f') && (terminal || s.no_join_after.contains(letter))
         {
-            advance = Some(match letter {
-                'j' => 0.65,
-                'f' => 0.90,
-                _ => 1.28,
-            });
+            // A hooked f already ends on the right, with its bar.
+            if letter != 'f' || !s.hooked_f() {
+                advance = Some(match letter {
+                    'j' => 0.65,
+                    'f' => 0.90,
+                    _ => 1.28,
+                });
+            }
             extend = false;
         }
     }
@@ -778,6 +794,17 @@ pub(crate) fn glyph(
             c(0.55, -0.32, 1.27, 0.17, 1.17, 0.88);
             c(1.14, 1.15, 0.80, 0.69, 1.45, 0.84);
         }
+        'f' if school.is_some_and(|s| s.hooked_f()) => {
+            // Stem and left hook as for g, j and y (p. 31), then the bar at
+            // body height, left to right. The next letter joins from its end.
+            let hooked = school.is_some_and(|s| s.lower_hook);
+            let stem = if hooked { -depth * 0.70 } else { -depth };
+            c(0.55, 0.60, 0.55, stem * 0.5, 0.55, stem);
+            if hooked {
+                left_hook(&mut c, 0.55);
+            }
+            second = Some(((0.30, 1.), vec![Cubic((0.55, 1.), (0.81, 1.), (1.06, 1.))]));
+        }
         'f' if school.is_some_and(|s| !s.lower_loops) => {
             c(0.55, 0., 0.55, -depth * 0.5, 0.55, -depth);
             if advance.is_none() {
@@ -785,6 +812,14 @@ pub(crate) fn glyph(
                 c(0.71, -0.04, 0.89, -0.04, 1.09, 0.09);
             }
             marks.push(((0.18, 1.), (0.95, 1.)));
+        }
+        'f' if mid && ruling.is_some() => {
+            // Model A, pp. 17 and 22: the narrow lower loop rises on the
+            // right and closes on the stem near half the body height. The
+            // exit dips, then leaves at mid-height.
+            c(0.55, -depth * 0.6, 0.55, -depth, 0.78, -depth);
+            c(1.02, -depth, 0.97, -0.05, 0.55, 0.46);
+            c(0.66, 0.30, 0.86, 0.30, 0.99, 0.50);
         }
         'f' if ruling.is_some() => {
             c(0.55, -depth * 0.6, 0.55, -depth, 0.80, -depth);

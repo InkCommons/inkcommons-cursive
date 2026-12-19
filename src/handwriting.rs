@@ -518,6 +518,8 @@ pub(crate) fn high_join(school: Option<&SchoolFeatures>, ch: char) -> bool {
         Some(s) if s.mid_height_joins => false,
         Some(s) if ch == 'r' => s.r_form == RForm::Script,
         Some(s) if ch == 'b' => s.upper_loops || s.eyelets,
+        // The bar of a hooked f carries the join at body height.
+        Some(s) if ch == 'f' && s.hooked_f() => true,
         _ => letters::high(ch),
     }
 }
@@ -627,6 +629,8 @@ pub(crate) fn plan_with_advance(
         let lift_rounds = style.lift_before_rounds || school.is_some_and(|s| s.lift_before_rounds);
         let before_round = lift_rounds && next.is_some_and(letters::round);
         let before_x = lift_rounds && school.is_some() && next == Some('x');
+        // A hooked f starts on its upper hook, never from a join.
+        let before_f = next == Some('f') && school.is_some_and(|s| s.hooked_f());
         let detached_exit = ch == 'X'
             || (ch == 'q' && school.is_none())
             || school.is_some_and(|s| {
@@ -657,10 +661,11 @@ pub(crate) fn plan_with_advance(
                 }
             }
         }
-        // Fit detached print capitals to the same ruling as the upper loops.
+        // Fit detached print capitals to the same ruling as the upper loops,
+        // in both 2013 models (figures pp. 17 and 26).
         let mut scale = 1.;
-        if let Some(model) = school.filter(|s| plain && s.print_capitals && s.mid_height_joins) {
-            if letters::base(ch) == 'I' {
+        if let Some(model) = school.filter(|s| plain && s.print_capitals) {
+            if model.mid_height_joins && letters::base(ch) == 'I' {
                 // Stem, baseline bar, top bar (model A, plate 21).
                 glyph.extra.reverse();
             }
@@ -752,8 +757,12 @@ pub(crate) fn plan_with_advance(
                 timing,
             });
         }
-        let boundary =
-            terminal || glyph.advance.is_some() || detached_exit || before_round || before_x;
+        let boundary = terminal
+            || glyph.advance.is_some()
+            || detached_exit
+            || before_round
+            || before_x
+            || before_f;
         // A lift before a round letter, after q or before a capital does
         // not end a word. Keep word marks pending across these lifts.
         let word_end = next.is_none_or(|n| !n.is_alphabetic());

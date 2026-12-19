@@ -90,9 +90,11 @@ pub struct SchoolFeatures {
     pub upper_loops: bool,
     /// Put a corner at the approach to the upper loop on b, f, h and l.
     pub broken_upper_loops: bool,
-    /// Loops below the baseline on f, g, j and y.
+    /// Loops below the baseline on f, g, j and y. Without loops above or
+    /// below, f starts with a hook at the t height and ends with its bar,
+    /// a separate stroke from which the next letter joins.
     pub lower_loops: bool,
-    /// End unlooped g, j and y with a left hook.
+    /// End unlooped g, j and y with a left hook, and f without any loop.
     pub lower_hook: bool,
     /// Shape of e, including accented forms.
     pub e_form: EForm,
@@ -148,6 +150,12 @@ impl Default for SchoolFeatures {
 }
 
 impl SchoolFeatures {
+    /// Model B's f: a hook at the top, a stem with the left hook of g, j and
+    /// y, then the bar as a second stroke that carries the join.
+    pub(crate) fn hooked_f(&self) -> bool {
+        !self.upper_loops && !self.lower_loops
+    }
+
     pub(crate) fn entry(&self, base: char) -> LeadIn {
         if self.no_lead_in_before.contains(base) {
             LeadIn::None
@@ -253,7 +261,7 @@ impl FrenchHand {
                 r_form: RForm::Script,
                 s_form: SForm::Script,
                 z_form: ZForm::Script,
-                no_join_after: "fgjy",
+                no_join_after: "gjy",
                 lift_before_rounds: false,
                 print_capitals: true,
                 proportions: Some(ministry),

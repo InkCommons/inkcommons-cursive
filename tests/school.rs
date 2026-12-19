@@ -186,7 +186,7 @@ fn model_b_direct_starts_hooks_and_contextual_breaks() {
         let path = draw(B, &letter.to_string());
         assert!(path[0].y < -BODY * 0.49, "{letter}");
     }
-    for letter in ["g", "j", "y"] {
+    for letter in ["g", "j", "y", "f"] {
         let path = draw(B, letter);
         let hook: Vec<_> = first_stroke(&path).iter().filter(|p| p.y > 0.04).collect();
         assert!(hook
@@ -194,8 +194,6 @@ fn model_b_direct_starts_hooks_and_contextual_breaks() {
             .all(|p| p[1].y >= p[0].y && p[1].x <= p[0].x + 1e-10));
         assert!(hook[0].x - hook.last().unwrap().x > 0.18);
     }
-    let f = draw(B, "f");
-    assert!(first_stroke(&f).iter().all(|p| (p.x - f[0].x).abs() < 1e-8));
     for letter in ["r", "s", "z"] {
         assert!(draw(B, letter).iter().all(|p| p.y < 0.02));
     }
@@ -306,4 +304,135 @@ fn model_a_hook_flows_into_a_short_attack() {
             assert!(hook.windows(2).all(|p| p[0].x <= p[1].x));
         }
     }
+}
+
+// Split a layout into its pen-down strokes, in writing order.
+fn strokes(points: &[PenPoint]) -> Vec<&[PenPoint]> {
+    points.chunk_by(|_, b| b.pen_down != 0).collect()
+}
+
+fn height(p: &PenPoint) -> f64 {
+    -p.y / BODY
+}
+
+// DGESCO 2013, model B: no looped ascenders or descenders (pp. 24 and 26).
+// The f starts on a hook turned to the right at the height of t, descends to
+// the lower line and ends with the left hook of g, j and y. The bar at body
+// height is a second stroke, from left to right (ductus p. 31).
+#[test]
+fn model_b_f_has_two_hooks_then_a_bar() {
+    let f = draw(B, "f");
+    let parts = strokes(&f);
+    assert_eq!(parts.len(), 2);
+    let (body, bar) = (parts[0], parts[1]);
+    let stem = body
+        .iter()
+        .find(|p| (height(p) - 0.5).abs() < 0.05)
+        .unwrap()
+        .x;
+    // Top hook: starts right of the stem and reaches the t height only.
+    close(body.iter().map(height).fold(0., f64::max), 1.625);
+    assert!(body[0].x - stem > 0.25 * BODY);
+    assert!(height(&body[0]) > 1.5);
+    let top = body
+        .iter()
+        .position(|p| (height(p) - 1.625).abs() < 1e-8)
+        .unwrap();
+    assert!(body[..=top].windows(2).all(|p| p[1].x <= p[0].x + 1e-12));
+    // Stem to the descender line, then the same left hook as g, j and y.
+    close(body.iter().map(height).fold(0., f64::min), -1.25);
+    let g = draw(B, "g");
+    let hook = |path: &[PenPoint]| {
+        let stroke = first_stroke(path);
+        let x = stroke.iter().find(|p| height(p) < -0.5).unwrap().x;
+        let end = stroke.last().unwrap();
+        (end.x - x, height(end))
+    };
+    let (dx, dy) = hook(&f);
+    assert!(dx < -0.18, "{dx}");
+    close(dy, -1.25);
+    let (gx, _) = hook(&g);
+    assert!((dx - gx).abs() < 1e-8, "{dx} vs {gx}");
+    // The bar: one horizontal stroke at body height, left to right, across
+    // the stem.
+    assert!(bar.iter().all(|p| (height(p) - 1.).abs() < 1e-8));
+    assert!(bar.windows(2).all(|p| p[1].x > p[0].x));
+    assert!(bar[0].x < stem - 0.1 * BODY && bar.last().unwrap().x > stem + 0.25 * BODY);
+}
+
+// Specimens p. 44 and 48 (fez, wharf) run the bar into the next letter. The
+// text on p. 27 only refuses joins after j and g, and y keeps its break.
+#[test]
+fn model_b_joins_from_the_end_of_the_f_bar() {
+    for word in ["fe", "fez", "fi", "fa", "fr", "fl"] {
+        let path = draw(B, word);
+        let next = path.iter().position(|p| p.letter == 1).unwrap();
+        assert_eq!(path[next].pen_down, 1, "{word}");
+        // The join leaves from the end of the bar, the last stroke of f.
+        let bar = strokes(&path[..next]).pop().unwrap();
+        assert!(bar.len() > 2 && bar.iter().all(|p| (height(p) - 1.).abs() < 1e-8));
+        assert_eq!(path[..next].iter().filter(|p| p.pen_down == 0).count(), 2);
+    }
+    for word in ["ye", "je", "ge"] {
+        let path = draw(B, word);
+        assert_eq!(path.iter().find(|p| p.letter == 1).unwrap().pen_down, 0);
+    }
+    // The f always starts on its upper hook, so the pen lifts before it.
+    for word in ["ef", "rf", "af", "ff"] {
+        let path = draw(B, word);
+        let i = path.iter().position(|p| p.letter == 1).unwrap();
+        assert_eq!(path[i].pen_down, 0, "{word}");
+        assert!(height(&path[i]) > 1.5, "{word}");
+    }
+}
+
+// Model B reuses the print capitals of model A, as tall as the ascenders
+// (figure p. 26).
+#[test]
+fn model_b_capitals_reach_the_ascender_line() {
+    for hand in [A, B] {
+        for capital in "ABDEFHIKLMNPRTZ".chars() {
+            let path = draw(hand, &capital.to_string());
+            let top = path.iter().map(height).fold(0., f64::max);
+            let bottom = path.iter().map(height).fold(3., f64::min);
+            assert!((top - 2.25).abs() < 0.03, "{hand:?} {capital}: {top}");
+            assert!(bottom.abs() < 0.03, "{hand:?} {capital}: {bottom}");
+        }
+    }
+}
+
+// Model A, pp. 17 and 22: the lower loop of f closes on the stem at about
+// half the body height, and the exit leaves at mid-height.
+#[test]
+fn model_a_f_closes_its_lower_loop_on_the_stem() {
+    let f = draw(A, "f");
+    assert_eq!(strokes(&f).len(), 1);
+    let bottom = f
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.y.total_cmp(&b.1.y))
+        .unwrap()
+        .0;
+    close(height(&f[bottom]), -1.25);
+    // The rise on the right of the loop ends where it meets the stem.
+    let closure = bottom
+        + f[bottom..]
+            .windows(2)
+            .position(|p| p[1].y > p[0].y)
+            .unwrap();
+    let h = height(&f[closure]);
+    assert!((0.4..=0.5).contains(&h), "{h}");
+    let stem = f[..bottom]
+        .windows(2)
+        .find(|p| (height(&p[0]) - h) * (height(&p[1]) - h) <= 0.)
+        .unwrap()[0]
+        .x;
+    assert!(
+        (f[closure].x - stem).abs() < 0.03 * BODY,
+        "{} {stem}",
+        f[closure].x
+    );
+    close(height(f.last().unwrap()), 0.5);
+    // No crossbar and no stroke on the baseline after the descent.
+    assert!(f[closure..].iter().all(|p| height(p) > 0.2));
 }

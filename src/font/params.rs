@@ -294,7 +294,7 @@ impl Field for FrenchHand {
 struct Letters<'a>(&'a mut &'static str);
 impl Field for Letters<'_> {
     fn read(&mut self, s: &str) -> Result<(), &'static str> {
-        *self.0 = ["", "acdg", "acdgoxqœæ", "fgjy", "j", "q", "fgjqy"]
+        *self.0 = ["", "acdg", "acdgoxqœæ", "fgjy", "gjy", "j", "q", "fgjqy"]
             .into_iter()
             .find(|&v| v == s)
             .ok_or("Unknown letter group")?;

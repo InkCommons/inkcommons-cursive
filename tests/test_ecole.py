@@ -58,11 +58,14 @@ class EcoleTest(unittest.TestCase):
         self.assertEqual(lifts('ita', defer_marks=False), [0, 0, 0, 1, 2])
 
     def test_existing_hand_trajectories(self):
-        # Sampled at c20897f and, for ecole, 2b74411. Use a tolerance so
-        # libm differences between platforms do not fail the check.
+        # Sampled at c20897f and, for ecole, 2b74411. The anglaise-1900 and
+        # traditionnelle entries and the f and sentence texts were sampled at
+        # 05432e7, before the DGESCO 2013 f and capital fixes, which must
+        # leave these hands unchanged. Use a tolerance so libm differences
+        # between platforms do not fail the check.
         expected = json.loads(FIXTURE.read_text(encoding='utf-8'))
         hands = tuple(dict.fromkeys(key.split('|')[0] for key in expected))
-        self.assertEqual(HANDS[:6], hands)
+        self.assertEqual(HANDS[:8], hands)
         for key, reference in expected.items():
             hand, text = key.split('|', 1)
             points = layout_text(text, 7, hand=hand)
