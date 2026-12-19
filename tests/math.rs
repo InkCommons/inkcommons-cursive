@@ -896,3 +896,72 @@ fn the_integrand_starts_after_both_bounds_and_d_has_room_before_it() {
         }
     }
 }
+
+#[test]
+fn primes_sit_at_the_top_right_of_their_base() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..12 {
+            for latex in [
+                "f'(x)",
+                "f^{\\prime}\\left(x\\right)",
+                "f''(x)",
+                "y'",
+                "x'+1",
+                "(f\\circ g)'",
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+                let primes: Vec<u32> = (0..labels.len() as u32)
+                    .filter(|&i| labels[i as usize] == "'")
+                    .collect();
+                assert!(!primes.is_empty(), "{latex}");
+                let first = primes[0];
+                // The base: the symbol written just before the first prime
+                // in reading order, or the closing bracket.
+                let base = bounds(&gesture, first - 1);
+                for &p in &primes {
+                    let prime = bounds(&gesture, p);
+                    let length = (prime.1 - prime.0).hypot(prime.3 - prime.2) / h;
+                    assert!(
+                        (0.55..0.9).contains(&length),
+                        "{latex} seed {seed}: length {length}"
+                    );
+                    // Level with the top of a tall base, at superscript height
+                    // over a short one, never floating above the base.
+                    let top = prime.2;
+                    let expected = (base.2 + 0.1 * h).min(-1.6 * h);
+                    assert!(
+                        (top - expected).abs() < 0.25 * h,
+                        "{latex} seed {seed}: top {top} {expected}"
+                    );
+                    assert!(
+                        prime.3 < -0.6 * h,
+                        "{latex} seed {seed}: above the x-height"
+                    );
+                }
+                // Close to the base's ink, not detached.
+                let prime = bounds(&gesture, first);
+                let gap = prime.0 - base.1;
+                assert!(
+                    gap > -0.15 * h && gap < 0.45 * h,
+                    "{latex} seed {seed}: gap {gap}"
+                );
+                // What follows clears the last prime.
+                let last = *primes.last().unwrap();
+                if let Some(next) =
+                    (last + 1..labels.len() as u32).find(|&i| bounds(&gesture, i).0 > base.0)
+                {
+                    let after = bounds(&gesture, next).0 - bounds(&gesture, last).1;
+                    assert!(after > 0.15 * h, "{latex} seed {seed}: after {after}");
+                }
+                // f'': two strokes with a small gap.
+                if primes.len() == 2 {
+                    let (a, b) = (bounds(&gesture, primes[0]), bounds(&gesture, primes[1]));
+                    let gap = b.0 - a.1;
+                    assert!(gap > 0. && gap < 0.4 * h, "{latex} seed {seed}: {gap}");
+                }
+            }
+        }
+    }
+}

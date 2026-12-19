@@ -38,7 +38,12 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
             ],
         ),
         "\\cdot" => (4., &["2 5 2 5.8"]),
-        "'" => (4., &["3 -8 1 -3"]),
+        // The composition ring: a small circle on the maths axis,
+        // anticlockwise from its top.
+        "\\circ" => (7., &["3.5 3 c 1.3 3 1.3 7 3.5 7 c 5.7 7 5.7 3 3.5 3"]),
+        // A prime: a short slanted stroke, about 0.7 x-height long, written
+        // downwards. The layout puts it at the top right of its base.
+        "'" => (4.5, &["4 -9 1.5 -2.5"]),
         "=" => (10., &["0 3 10 3;0 7 10 7", "0 7 10 7;0 3 10 3"]),
         "\\neq" => (
             10.,

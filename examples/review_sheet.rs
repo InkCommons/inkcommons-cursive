@@ -199,6 +199,17 @@ const SHEET: &[(&str, &[&str])] = &[
             "\\int_0^{\\infty}x^2\\,\\mathrm{d}x",
         ],
     ),
+    (
+        "Derivatives",
+        &[
+            "f'(x)",
+            "f''(x)",
+            "y'",
+            "u'v+uv'",
+            "(f\\circ g)'",
+            "f^{\\prime}\\left(x\\right)=\\frac{d}{\\differentialD x}\\sin\\left(x\\right)",
+        ],
+    ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
 /// starts, its number and an arrow along it.
@@ -367,6 +378,7 @@ fn token(label: &str) -> String {
         "\\times" => symbol("×"),
         "\\div" => symbol("÷"),
         "\\cdot" => symbol("⋅"),
+        "\\circ" => symbol("∘"),
         "'" => symbol("′"),
         "\\neq" => symbol("≠"),
         "\\leq" => symbol("⩽"),

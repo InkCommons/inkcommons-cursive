@@ -86,6 +86,12 @@ const DIFFERENTIAL_GAP: f64 = 0.23;
 /// in x-heights: `\\,` written or not. `\\!` never brings ink closer
 /// than the gap.
 const DIFFERENTIAL_SPACE: f64 = 0.35;
+/// A prime: its gap from the base's ink, how far its top sits below the
+/// top of a tall base, and the highest its top sits over a short base, in
+/// x-heights.
+const PRIME_GAP: f64 = 0.12;
+const PRIME_DROP: f64 = 0.1;
+const PRIME_TOP: f64 = 1.6;
 /// Height of the integral sign in glyph scale and of its centre above the
 /// baseline, in x-heights.
 const INTEGRAL_HEIGHT: f64 = 2.53;
@@ -278,11 +284,12 @@ pub fn formula_labels() -> impl Iterator<Item = &'static str> {
 }
 
 /// Forms the layout also writes beyond the vocabulary v1: the variant
-/// Greek letters, each with its own handwritten shape, and the Greek letters
-/// of the vocabulary v2 draft. A variant's symbol keeps the label of its
-/// letter in v1 (`formula_truth`), so `\\varphi` is written φ and labelled
-/// `\\phi`, the same class as the closed ϕ of `\\phi`.
-const FORMS: [&str; 12] = [
+/// Greek letters, each with its own handwritten shape, the Greek letters of
+/// the vocabulary v2 draft and the composition ring `\circ`. A variant's
+/// symbol keeps the label of its letter in v1 (`formula_truth`), so
+/// `\varphi` is written φ and labelled `\phi`, the same class as the closed
+/// ϕ of `\phi`.
+const FORMS: [&str; 13] = [
     "\\varepsilon",
     "\\vartheta",
     "\\varphi",
@@ -295,6 +302,7 @@ const FORMS: [&str; 12] = [
     "\\Lambda",
     "\\Phi",
     "\\Psi",
+    "\\circ",
 ];
 
 /// Every label the layout accepts in a tree: `formula_labels` and the
@@ -304,7 +312,7 @@ pub fn formula_forms() -> impl Iterator<Item = &'static str> {
 }
 
 /// The label a symbol drawn as `form` gets in the output: the vocabulary v1
-/// letter for a variant form (`\\varphi` → `\\phi`), else `form` itself.
+/// letter for a variant form (`\varphi` → `\phi`), else `form` itself.
 pub fn formula_truth(form: &str) -> &str {
     match form {
         "\\varepsilon" => "\\epsilon",
@@ -405,7 +413,7 @@ impl Numbered {
 #[derive(Default)]
 struct Numbering {
     symbols: Vec<FormulaSymbol>,
-    /// The form drawn for each symbol, `\\varphi` for a `\\phi` written φ.
+    /// The form drawn for each symbol, `\varphi` for a `\phi` written φ.
     forms: Vec<String>,
     edges: Vec<FormulaEdge>,
 }
@@ -776,6 +784,10 @@ impl Layout<'_> {
         let mut row: Option<Ink> = None;
         let mut previous_wide = 0.;
         let mut previous_open = false;
+        // The top of the last symbol that is not a prime: primes sit by it.
+        let mut base_top = 0.;
+        // The top of the prime just written: f'' keeps its primes level.
+        let mut prime_top: Option<f64> = None;
         for (i, ((node, part), (top, bottom))) in nodes.iter().zip(parts).zip(extents).enumerate() {
             let mut ink = match part {
                 Some(ink) => ink,
@@ -812,7 +824,22 @@ impl Layout<'_> {
                 (GAP + wide.max(previous_wide) + inside) * H * scale
             };
             gap += self.jitter(0.06 * H * scale);
-            let baseline = self.jitter(0.04 * H * scale);
+            let mut baseline = self.jitter(0.04 * H * scale);
+            let prime = matches!(node, Numbered::Symbol { index, .. } if self.label(*index) == "'");
+            if prime && (i > 0 || prime_top.is_some()) {
+                // At the top right of the base: by the top of an ascender or a
+                // capital, at superscript height over a short letter.
+                let top = prime_top
+                    .unwrap_or((base_top + PRIME_DROP * H * scale).min(-PRIME_TOP * H * scale));
+                baseline += top - ink.top;
+                gap = PRIME_GAP * H * scale;
+                prime_top = Some(top);
+            } else if prime {
+                prime_top = Some(ink.top + baseline);
+            } else {
+                base_top = ink.top;
+                prime_top = None;
+            }
             match row.as_mut() {
                 None => {
                     ink.translate(-ink.x0, baseline);
@@ -993,7 +1020,24 @@ impl Layout<'_> {
             }
             lower = Some(ink);
         }
-        if let Some(row) = sup {
+        // A superscript of primes only, `f^{\prime}` as the formula editor
+        // writes `f'`: written as primes after the base, at full size.
+        let primes = sup.is_some_and(|row| {
+            !row.is_empty()
+                && row.iter().all(|n| {
+                    matches!(n, Numbered::Symbol { index, sub: None, sup: None }
+                        if self.label(*index) == "'")
+                })
+        });
+        if let (true, Some(row)) = (primes, sup) {
+            let lean = self.options.pen.slant / self.options.pen.width;
+            let mut ink = self.row(row, scale)?;
+            let top = (base.top + PRIME_DROP * H * scale).min(-PRIME_TOP * H * scale);
+            let x = base.written(lean).1 + PRIME_GAP * H * scale;
+            let dy = top - ink.top;
+            ink.translate(x - ink.written(lean).0, dy);
+            upper = Some(ink);
+        } else if let Some(row) = sup {
             let mut ink = self.row(row, small)?;
             if limits {
                 let centre = (base.x0 + base.x1) / 2.;
@@ -1163,7 +1207,7 @@ fn default_share(form: &str) -> Option<f64> {
 fn extra_spacing(label: &str) -> f64 {
     match label {
         "=" | "\\neq" | "<" | ">" | "\\leq" | "\\geq" | "\\approx" => RELATION_SPACE,
-        "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" => OPERATOR_SPACE,
+        "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" | "\\circ" => OPERATOR_SPACE,
         _ => 0.,
     }
 }
