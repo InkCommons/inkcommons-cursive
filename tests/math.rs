@@ -441,18 +441,35 @@ fn formulas_stand_more_upright_than_running_text() {
     assert!(FormulaOptions::default().pen.slant < CursiveOptions::default().slant);
 }
 
+/// The default upright pen and the slanted pen of running text.
+fn pens() -> [FormulaOptions; 2] {
+    [
+        FormulaOptions::default(),
+        FormulaOptions {
+            pen: CursiveOptions::default(),
+            ..Default::default()
+        },
+    ]
+}
+
 #[test]
-fn superscripts_rise_above_the_x_height() {
+fn superscripts_sit_just_above_and_right_of_their_base() {
     let h = FORMULA_X_HEIGHT;
-    for seed in 0..16 {
-        let gesture = layout_formula_latex("x^{2}", seed, &FormulaOptions::default()).unwrap();
-        let (base, script) = (bounds(&gesture, 0), bounds(&gesture, 1));
-        // The bottom of the exponent stands clear above the top of the x.
-        assert!(script.3 < base.2 - 0.25 * h, "seed {seed}");
-        assert!(
-            script.3 - script.2 < 0.8 * (base.3 - base.2) * 2.2,
-            "seed {seed}"
-        );
+    for options in pens() {
+        for source in ["x^{2}", "n^{2}", "a^{3}", "2^{3}", "A^{2}"] {
+            for seed in 0..16 {
+                let gesture = layout_formula_latex(source, seed, &options).unwrap();
+                let (base, script) = (bounds(&gesture, 0), bounds(&gesture, 1));
+                // The exponent starts right of the base's ink.
+                assert!(script.0 > base.1, "{source} seed {seed}");
+                // Its bottom clears the top of the base without floating off.
+                let clear = base.2 - script.3;
+                assert!(
+                    clear > 0.05 * h && clear < 0.4 * h,
+                    "{source} seed {seed}: {clear}"
+                );
+            }
+        }
     }
 }
 
@@ -520,5 +537,40 @@ fn fraction_bars_lie_on_the_equals_midline() {
             (axis - midline).abs() < 0.12 * h,
             "seed {seed}: {axis} {midline}"
         );
+    }
+}
+
+#[test]
+fn numerator_and_denominator_are_centred_on_the_bar() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for source in ["\\frac{x^{2}+1}{3}", "\\frac{1}{a+b}", "\\frac{a}{b}"] {
+            for seed in 0..16 {
+                let gesture = layout_formula_latex(source, seed, &options).unwrap();
+                let centre = |i: usize| {
+                    let b = bounds(&gesture, i as u32);
+                    (b.0 + b.1) / 2.
+                };
+                // Symbol 0 is the bar; the numerator and denominator follow.
+                let row_centre = |row: &[usize]| {
+                    let spans: Vec<_> = row.iter().map(|&i| bounds(&gesture, i as u32)).collect();
+                    let x0 = spans.iter().map(|b| b.0).fold(f64::MAX, f64::min);
+                    let x1 = spans.iter().map(|b| b.1).fold(f64::MIN, f64::max);
+                    (x0 + x1) / 2.
+                };
+                let below = gesture
+                    .edges
+                    .iter()
+                    .find(|e| e.parent == 0 && e.relation == FormulaRelation::Below)
+                    .unwrap()
+                    .child as usize;
+                let n = gesture.symbols.len();
+                let (top, bottom): (Vec<usize>, Vec<usize>) = (1..n).partition(|&i| i < below);
+                for (name, row) in [("numerator", &top), ("denominator", &bottom)] {
+                    let off = row_centre(row) - centre(0);
+                    assert!(off.abs() < 0.06 * h, "{source} {name} seed {seed}: {off}");
+                }
+            }
+        }
     }
 }
