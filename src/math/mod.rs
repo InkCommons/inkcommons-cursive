@@ -30,10 +30,52 @@ pub const FORMULA_X_HEIGHT: f64 = 0.42;
 const H: f64 = FORMULA_X_HEIGHT;
 /// One unit of the glyph grid.
 const K: f64 = H / 10.;
-/// Height of the fraction bar and of the centre of large operators.
+/// The maths axis: the middle of the `=` bars (grid rows 3 and 7), where
+/// fraction bars and the centre of large operators sit.
 const AXIS: f64 = -H / 2.;
+/// Height of a digit above the baseline.
+const DIGIT: f64 = 1.7 * H;
 /// Height of a capital letter above the baseline, a little over a digit.
-const CAPITAL: f64 = 2.15 * H;
+const CAPITAL: f64 = 1.7 * H;
+/// Shear of a formula, smaller than in running text: formulas stand upright.
+const FORMULA_SLANT: f64 = 0.0;
+/// Space between two symbols of a row, and the extra room on each side of
+/// relations and of binary operators, in x-heights.
+const GAP: f64 = 0.5;
+const RELATION_SPACE: f64 = 0.65;
+const OPERATOR_SPACE: f64 = 0.34;
+/// Extra room inside a pair of delimiters, in x-heights.
+const DELIMITER_INSIDE: f64 = -0.13;
+/// Lowest bottom of a superscript above the baseline, and its height
+/// below the top of a tall base, in x-heights.
+const SUP_RAISE: f64 = 1.5;
+const SUP_OVER_BASE: f64 = -0.3;
+/// Baseline of a subscript below the baseline, in x-heights.
+const SUB_DROP: f64 = 0.65;
+/// Horizontal room between a base and its superscript or subscript.
+const SUP_GAP: f64 = 0.05;
+const SUB_GAP: f64 = 0.46;
+/// Room between a fraction bar and its numerator or denominator, and the
+/// bar's length beyond the wider part, in x-heights. The bar lies on the
+/// maths axis.
+const FRACTION_GAP: f64 = 0.6;
+const FRACTION_OVERHANG: f64 = 0.44;
+/// Share of the overhang left of the numerator and denominator: 0.5
+/// centres them on the bar.
+const FRACTION_CENTRE: f64 = 0.1;
+/// Integral bounds: the lower bound's start right of the sign's foot, the
+/// upper bound's start right of the sign, in x-heights.
+const INTEGRAL_LOWER_X: f64 = 0.84;
+const INTEGRAL_UPPER_X: f64 = 0.32;
+/// Height of the integral sign in glyph scale and of its centre above the
+/// baseline, in x-heights.
+const INTEGRAL_HEIGHT: f64 = 2.64;
+const INTEGRAL_AXIS: f64 = 0.93;
+/// Delimiters: default top and bottom, and the room around their content,
+/// in x-heights.
+const DELIMITER_TOP: f64 = 1.9;
+const DELIMITER_BOTTOM: f64 = 0.65;
+const DELIMITER_PAD: f64 = 0.15;
 /// Output sampling step, close to the text layout's density.
 const STEP: f64 = 0.008;
 const MAX_SYMBOLS: usize = 512;
@@ -149,10 +191,13 @@ pub struct FormulaOptions {
 impl Default for FormulaOptions {
     fn default() -> Self {
         Self {
-            pen: CursiveOptions::default(),
+            pen: CursiveOptions {
+                slant: FORMULA_SLANT,
+                ..CursiveOptions::default()
+            },
             hand: FrenchHand::Connected,
             ductus: Ductus::Seeded,
-            script_scale: 0.7,
+            script_scale: 0.58,
             ornate_capitals: false,
         }
     }
@@ -582,6 +627,7 @@ impl Layout<'_> {
         let extents = delimiter_extents(&labels, &parts, scale);
         let mut row: Option<Ink> = None;
         let mut previous_wide = 0.;
+        let mut previous_open = false;
         for ((node, part), (top, bottom)) in nodes.iter().zip(parts).zip(extents) {
             let mut ink = match part {
                 Some(ink) => ink,
@@ -594,11 +640,23 @@ impl Layout<'_> {
                     self.scripts(base, *index, sub.as_deref(), sup.as_deref(), scale)?
                 }
             };
-            let wide = match node {
-                Numbered::Symbol { index, .. } => extra_spacing(&self.label(*index)),
-                _ => 0.,
+            let (wide, inside_before, inside_after) = match node {
+                Numbered::Symbol { index, .. } => {
+                    let label = self.label(*index);
+                    (
+                        extra_spacing(&label),
+                        matches!(label.as_str(), ")" | "]" | "\\}"),
+                        matches!(label.as_str(), "(" | "[" | "\\{"),
+                    )
+                }
+                _ => (0., false, false),
             };
-            let mut gap = (0.22 + wide.max(previous_wide)) * H * scale;
+            let inside = if inside_before || previous_open {
+                DELIMITER_INSIDE
+            } else {
+                0.
+            };
+            let mut gap = (GAP + wide.max(previous_wide) + inside) * H * scale;
             gap += self.jitter(0.06 * H * scale);
             let baseline = self.jitter(0.04 * H * scale);
             match row.as_mut() {
@@ -612,6 +670,7 @@ impl Layout<'_> {
                 }
             }
             previous_wide = wide;
+            previous_open = inside_after;
         }
         Ok(row.expect("rows are not empty"))
     }
@@ -650,9 +709,13 @@ impl Layout<'_> {
         let strokes = if let Some((_, variants)) = glyphs::large(&label) {
             let variant = self.habit(&label, variants.len());
             self.symbols[index as usize].variant = variant as u8;
-            let height = if label == "\\int" { 2. } else { 1.1 };
+            let (height, axis) = if label == "\\int" {
+                (INTEGRAL_HEIGHT, -INTEGRAL_AXIS * H)
+            } else {
+                (1.1, AXIS)
+            };
             grid_strokes(variants[variant], |x, y| {
-                (x * K * size * height, AXIS * size + y * K * size * height)
+                (x * K * size * height, axis * size + y * K * size * height)
             })
         } else if count > 0 {
             // Letters and digits with their own variants keep the cursive
@@ -665,6 +728,8 @@ impl Layout<'_> {
                     let mut strokes = self.cursive(cursive.expect("counted"), size)?;
                     if label.len() == 1 && label.as_bytes()[0].is_ascii_uppercase() {
                         capital_height(&mut strokes, CAPITAL * size);
+                    } else if label.len() == 1 && label.as_bytes()[0].is_ascii_digit() {
+                        capital_height(&mut strokes, DIGIT * size);
                     }
                     strokes
                 }
@@ -742,14 +807,15 @@ impl Layout<'_> {
                     .filter(|p| p.1 >= foot)
                     .fold(base.x0, |x, p| x.max(p.0));
                 ink.translate(
-                    x + 0.45 * H * scale - ink.x0,
+                    x + INTEGRAL_LOWER_X * H * scale - ink.x0,
                     base.bottom + 0.45 * (ink.bottom - ink.top) - ink.bottom
                         + self.jitter(0.05 * H * scale),
                 );
             } else {
-                let x = base.x1 + 0.06 * H * scale;
-                let baseline =
-                    0.3 * H * scale + base.bottom.max(0.) * 0.6 + self.jitter(0.05 * H * scale);
+                let x = base.x1 + SUB_GAP * H * scale;
+                let baseline = SUB_DROP * H * scale
+                    + base.bottom.max(0.) * 0.6
+                    + self.jitter(0.05 * H * scale);
                 ink.translate(x - ink.x0, baseline);
             }
             lower = Some(ink);
@@ -763,8 +829,13 @@ impl Layout<'_> {
                     base.top - 0.2 * H * scale - ink.bottom,
                 );
             } else {
-                let x = base.x1 + 0.06 * H * scale;
-                let baseline = (-0.5 * H * scale).min(base.top + 0.45 * H * scale)
+                let gap = if label == "\\int" {
+                    INTEGRAL_UPPER_X
+                } else {
+                    SUP_GAP
+                };
+                let x = base.x1 + gap * H * scale;
+                let baseline = (-SUP_RAISE * H * scale).min(base.top + SUP_OVER_BASE * H * scale)
                     + self.jitter(0.05 * H * scale);
                 ink.translate(x - ink.x0, baseline);
             }
@@ -793,16 +864,17 @@ impl Layout<'_> {
         let inner = scale * (0.85 + self.jitter(0.05));
         let mut top = self.row(numerator, inner)?;
         let mut bottom = self.row(denominator, inner)?;
-        let width =
-            top.width().max(bottom.width()) + 0.3 * H * scale + self.jitter(0.08 * H * scale);
+        let width = top.width().max(bottom.width())
+            + FRACTION_OVERHANG * H * scale
+            + self.jitter(0.08 * H * scale);
         let axis = AXIS * scale;
-        let gap = 0.2 * H * scale;
+        let gap = FRACTION_GAP * H * scale;
         top.translate(
-            (width - top.width()) / 2. - top.x0 + self.jitter(0.06 * H),
+            (width - top.width()) * FRACTION_CENTRE - top.x0 + self.jitter(0.06 * H),
             axis - gap - top.bottom,
         );
         bottom.translate(
-            (width - bottom.width()) / 2. - bottom.x0 + self.jitter(0.06 * H),
+            (width - bottom.width()) * FRACTION_CENTRE - bottom.x0 + self.jitter(0.06 * H),
             axis + gap - bottom.top,
         );
         let tilt = self.jitter(0.04 * H * scale);
@@ -888,8 +960,8 @@ fn grid_strokes(path: glyphs::Path, map: impl Fn(f64, f64) -> (f64, f64)) -> Vec
 /// space, operators and arrows a medium one.
 fn extra_spacing(label: &str) -> f64 {
     match label {
-        "=" | "\\neq" | "<" | ">" | "\\leq" | "\\geq" | "\\approx" => 0.5,
-        "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" => 0.25,
+        "=" | "\\neq" | "<" | ">" | "\\leq" | "\\geq" | "\\approx" => RELATION_SPACE,
+        "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" => OPERATOR_SPACE,
         _ => 0.,
     }
 }
@@ -960,7 +1032,7 @@ fn delimiter_extents(
     parts: &[Option<Ink>],
     scale: f64,
 ) -> Vec<(f64, f64)> {
-    let default = (-0.9 * 2. * H * scale, 0.2 * 2. * H * scale);
+    let default = (-DELIMITER_TOP * H * scale, DELIMITER_BOTTOM * H * scale);
     let mut partner: Vec<Option<usize>> = vec![None; labels.len()];
     let mut open: Vec<usize> = Vec::new();
     let mut bar: Option<usize> = None;
@@ -992,8 +1064,8 @@ fn delimiter_extents(
                 .flatten()
                 .fold(default, |(top, bottom), ink| {
                     (
-                        top.min(ink.top - 0.1 * H * scale),
-                        bottom.max(ink.bottom + 0.1 * H * scale),
+                        top.min(ink.top - DELIMITER_PAD * H * scale),
+                        bottom.max(ink.bottom + DELIMITER_PAD * H * scale),
                     )
                 })
         })

@@ -1,6 +1,7 @@
 use inkcommons_cursive::{
-    formula_labels, layout_formula, CursiveOptions, Ductus, FormulaEdge, FormulaError,
-    FormulaGesture, FormulaNode, FormulaOptions, FormulaRelation, FrenchHand,
+    formula_labels, layout_formula, layout_formula_latex, CursiveOptions, Ductus, FormulaEdge,
+    FormulaError, FormulaGesture, FormulaNode, FormulaOptions, FormulaRelation, FrenchHand,
+    FORMULA_X_HEIGHT,
 };
 
 fn s(label: &str) -> FormulaNode {
@@ -428,6 +429,96 @@ fn capitals_stand_about_as_tall_as_digits() {
     let digit = height("8");
     for c in 'A'..='Z' {
         let capital = height(&c.to_string());
-        assert!(capital <= 1.15 * digit, "{c}: {capital} {digit}");
+        assert!(
+            capital <= 1.15 * digit && capital >= 0.85 * digit,
+            "{c}: {capital} {digit}"
+        );
+    }
+}
+
+#[test]
+fn formulas_stand_more_upright_than_running_text() {
+    assert!(FormulaOptions::default().pen.slant < CursiveOptions::default().slant);
+}
+
+#[test]
+fn superscripts_rise_above_the_x_height() {
+    let h = FORMULA_X_HEIGHT;
+    for seed in 0..16 {
+        let gesture = layout_formula_latex("x^{2}", seed, &FormulaOptions::default()).unwrap();
+        let (base, script) = (bounds(&gesture, 0), bounds(&gesture, 1));
+        // The bottom of the exponent stands clear above the top of the x.
+        assert!(script.3 < base.2 - 0.25 * h, "seed {seed}");
+        assert!(
+            script.3 - script.2 < 0.8 * (base.3 - base.2) * 2.2,
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn subscripts_hang_below_the_baseline() {
+    let h = FORMULA_X_HEIGHT;
+    for seed in 0..16 {
+        let gesture = layout_formula_latex("a_{n}", seed, &FormulaOptions::default()).unwrap();
+        let (base, script) = (bounds(&gesture, 0), bounds(&gesture, 1));
+        assert!(script.3 > base.3 + 0.4 * h, "seed {seed}");
+        assert!(script.0 > base.1 + 0.2 * h, "seed {seed}");
+    }
+}
+
+#[test]
+fn fractions_leave_room_around_the_bar() {
+    let h = FORMULA_X_HEIGHT;
+    for seed in 0..16 {
+        let gesture =
+            layout_formula_latex("\\frac{a}{b}", seed, &FormulaOptions::default()).unwrap();
+        let (bar, top, bottom) = (
+            bounds(&gesture, 0),
+            bounds(&gesture, 1),
+            bounds(&gesture, 2),
+        );
+        let axis = (bar.2 + bar.3) / 2.;
+        assert!(axis - top.3 > 0.4 * h, "seed {seed}");
+        assert!(bottom.2 - axis > 0.4 * h, "seed {seed}");
+        // The bar runs past the wider of numerator and denominator.
+        let wide = (top.1 - top.0).max(bottom.1 - bottom.0);
+        assert!(bar.1 - bar.0 > wide + 0.2 * h, "seed {seed}");
+    }
+}
+
+#[test]
+fn neighbouring_symbols_do_not_touch() {
+    let h = FORMULA_X_HEIGHT;
+    for seed in 0..16 {
+        let gesture = layout_formula_latex("a b c", seed, &FormulaOptions::default()).unwrap();
+        let (before, after) = gaps(&gesture);
+        assert!(
+            before > 0.25 * h && after > 0.25 * h,
+            "seed {seed}: {before} {after}"
+        );
+    }
+}
+
+#[test]
+fn fraction_bars_lie_on_the_equals_midline() {
+    let h = FORMULA_X_HEIGHT;
+    for seed in 0..16 {
+        let gesture =
+            layout_formula_latex("y = \\frac{a}{b}", seed, &FormulaOptions::default()).unwrap();
+        let label = |i: usize| gesture.symbols[i].label.as_str();
+        let equals = (0..gesture.symbols.len())
+            .find(|&i| label(i) == "=")
+            .unwrap() as u32;
+        let bar = (0..gesture.symbols.len())
+            .find(|&i| label(i) == "-")
+            .unwrap() as u32;
+        let (e, b) = (bounds(&gesture, equals), bounds(&gesture, bar));
+        let midline = (e.2 + e.3) / 2.;
+        let axis = (b.2 + b.3) / 2.;
+        assert!(
+            (axis - midline).abs() < 0.12 * h,
+            "seed {seed}: {axis} {midline}"
+        );
     }
 }
