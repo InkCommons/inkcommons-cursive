@@ -38,6 +38,8 @@ jobs:
         run: cargo build --release --no-default-features
       - name: Build the WebAssembly study
         run: cargo build --release --example writing_systems --target wasm32-unknown-unknown
+      - name: Build the WebAssembly formula bridge
+        run: cargo build --release --example formula_web --no-default-features --target wasm32-unknown-unknown
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'

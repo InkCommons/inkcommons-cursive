@@ -1,0 +1,463 @@
+//! LaTeX to a formula layout tree, and back to canonical LaTeX.
+//!
+//! The parser reads the canonical, space-separated LaTeX of the InkCommons
+//! maths recogniser (`x ^ { 2 } + \frac { a } { b }`) and the usual LaTeX of
+//! formula editors such as MathLive (`x^2+\frac{a}{b}`, `\le`, `\left(`,
+//! `\mathrm{d}`, `\dfrac`, spacing commands). Synonyms map to the one label
+//! of the maths vocabulary v1 (`\le`, `\leqslant` → `\leq`), so a formula
+//! is always written with one form per symbol. Spacing commands, `\left`,
+//! `\right` and font commands are dropped: the layout spaces symbols itself.
+
+use super::{formula_labels, FormulaNode};
+
+/// Why a LaTeX source could not become a layout tree. `at` is a byte offset
+/// in the source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LatexError {
+    /// Nothing to write.
+    Empty,
+    /// A command or character outside the maths vocabulary v1.
+    Unsupported { at: usize, token: String },
+    /// A missing brace, argument or script base.
+    Syntax { at: usize },
+    /// Too deep or too long.
+    TooLarge,
+}
+
+const MAX_SOURCE: usize = 4096;
+const MAX_DEPTH: usize = 16;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Token {
+    Open,
+    Close,
+    OpenBracket,
+    CloseBracket,
+    Sup,
+    Sub,
+    Command(String),
+    Char(char),
+}
+
+fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
+    let mut out = Vec::new();
+    let mut chars = source.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        let token = match c {
+            c if c.is_whitespace() => continue,
+            '{' => Token::Open,
+            '}' => Token::Close,
+            '[' => Token::OpenBracket,
+            ']' => Token::CloseBracket,
+            '^' => Token::Sup,
+            '_' => Token::Sub,
+            '~' | '&' => continue,
+            '\\' => {
+                let mut name = String::new();
+                while let Some(&(_, next)) = chars.peek() {
+                    if !next.is_ascii_alphabetic() {
+                        break;
+                    }
+                    name.push(next);
+                    chars.next();
+                }
+                if name.is_empty() {
+                    let Some((_, next)) = chars.next() else {
+                        return Err(LatexError::Syntax { at });
+                    };
+                    name.push(next);
+                }
+                Token::Command(name)
+            }
+            c => Token::Char(c),
+        };
+        out.push((at, token));
+    }
+    Ok(out)
+}
+
+/// Commands that only space, size or style: dropped.
+fn ignored(name: &str) -> bool {
+    matches!(
+        name,
+        "," | ";"
+            | ":"
+            | "!"
+            | " "
+            | "quad"
+            | "qquad"
+            | "left"
+            | "right"
+            | "big"
+            | "Big"
+            | "bigg"
+            | "Bigg"
+            | "bigl"
+            | "bigr"
+            | "Bigl"
+            | "Bigr"
+            | "displaystyle"
+            | "textstyle"
+            | "limits"
+            | "nolimits"
+            | "middle"
+            | "\\"
+    )
+}
+
+/// Font and operator-name commands whose argument is written as is.
+fn transparent(name: &str) -> bool {
+    matches!(
+        name,
+        "mathrm"
+            | "mathit"
+            | "mathbf"
+            | "mathsf"
+            | "mathtt"
+            | "mathnormal"
+            | "text"
+            | "textrm"
+            | "operatorname"
+            | "boldsymbol"
+            | "bm"
+            | "mathbb"
+            | "mathcal"
+    )
+}
+
+/// The label of a command or character in the maths vocabulary v1.
+fn label(token: &Token) -> Option<String> {
+    let name = match token {
+        Token::Char(c) => {
+            let text = match c {
+                '−' | '–' => "-".to_string(),
+                '×' => "\\times".to_string(),
+                '÷' => "\\div".to_string(),
+                '·' | '⋅' => "\\cdot".to_string(),
+                '≤' | '⩽' => "\\leq".to_string(),
+                '≥' | '⩾' => "\\geq".to_string(),
+                '≠' => "\\neq".to_string(),
+                '≈' => "\\approx".to_string(),
+                '±' => "\\pm".to_string(),
+                '→' => "\\to".to_string(),
+                '∞' => "\\infty".to_string(),
+                '*' => "\\times".to_string(),
+                ':' => "\\div".to_string(),
+                '′' => "'".to_string(),
+                c => c.to_string(),
+            };
+            return formula_labels().any(|l| l == text).then_some(text);
+        }
+        Token::Command(name) => name.as_str(),
+        _ => return None,
+    };
+    let canonical = match name {
+        "le" | "leqslant" | "leq" => "leq",
+        "ge" | "geqslant" | "geq" => "geq",
+        "ne" | "neq" => "neq",
+        "lt" => return Some("<".into()),
+        "gt" => return Some(">".into()),
+        "varepsilon" => "epsilon",
+        "vartheta" => "theta",
+        "varphi" => "phi",
+        "varpi" => "pi",
+        "varrho" => "rho",
+        "varsigma" => "sigma",
+        "rightarrow" | "longrightarrow" => "to",
+        "lbrace" | "{" => return Some("\\{".into()),
+        "rbrace" | "}" => return Some("\\}".into()),
+        "vert" | "mid" | "lvert" | "rvert" => return Some("|".into()),
+        "lparen" => return Some("(".into()),
+        "rparen" => return Some(")".into()),
+        "lbrack" => return Some("[".into()),
+        "rbrack" => return Some("]".into()),
+        "prime" => return Some("'".into()),
+        "cdotp" | "centerdot" => "cdot",
+        "ast" | "star" => "times",
+        "exponentialE" => return Some("e".into()),
+        "imaginaryI" => return Some("i".into()),
+        "differentialD" => return Some("d".into()),
+        other => other,
+    };
+    let text = format!("\\{canonical}");
+    (text != "\\sqrt" && formula_labels().any(|l| l == text)).then_some(text)
+}
+
+struct Parser {
+    tokens: Vec<(usize, Token)>,
+    at: usize,
+    end: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.at).map(|(_, t)| t)
+    }
+
+    fn offset(&self) -> usize {
+        self.tokens.get(self.at).map_or(self.end, |(at, _)| *at)
+    }
+
+    fn expect(&mut self, token: Token) -> Result<(), LatexError> {
+        if self.peek() == Some(&token) {
+            self.at += 1;
+            Ok(())
+        } else {
+            Err(LatexError::Syntax { at: self.offset() })
+        }
+    }
+
+    /// A row until `}`, `]` (inside a root index) or the end.
+    fn row(&mut self, depth: usize, in_index: bool) -> Result<Vec<FormulaNode>, LatexError> {
+        if depth > MAX_DEPTH {
+            return Err(LatexError::TooLarge);
+        }
+        let mut row: Vec<FormulaNode> = Vec::new();
+        loop {
+            match self.peek() {
+                None | Some(Token::Close) => break,
+                Some(Token::CloseBracket) if in_index => break,
+                Some(Token::Sup | Token::Sub) => {
+                    // Scripts on the last symbol of the row, as in `{x}^2`.
+                    let at = self.offset();
+                    let Some(FormulaNode::Symbol { .. } | FormulaNode::Root { .. }) = row.last()
+                    else {
+                        return Err(LatexError::Syntax { at });
+                    };
+                    let last = row.last_mut().unwrap();
+                    self.scripts(last, depth)?;
+                }
+                _ => {
+                    let mut nodes = self.atom(depth)?;
+                    if let Some(last) = nodes.last_mut() {
+                        if matches!(self.peek(), Some(Token::Sup | Token::Sub)) {
+                            if matches!(last, FormulaNode::Fraction { .. }) {
+                                return Err(LatexError::Syntax { at: self.offset() });
+                            }
+                            self.scripts(last, depth)?;
+                        }
+                    }
+                    row.extend(nodes);
+                }
+            }
+        }
+        Ok(row)
+    }
+
+    fn scripts(&mut self, node: &mut FormulaNode, depth: usize) -> Result<(), LatexError> {
+        while let Some(kind @ (Token::Sup | Token::Sub)) = self.peek().cloned() {
+            let at = self.offset();
+            self.at += 1;
+            let script = self.argument(depth + 1)?;
+            let slot = match (&mut *node, kind) {
+                (FormulaNode::Symbol { sup, .. } | FormulaNode::Root { sup, .. }, Token::Sup) => {
+                    sup
+                }
+                (FormulaNode::Symbol { sub, .. } | FormulaNode::Root { sub, .. }, _) => sub,
+                _ => return Err(LatexError::Syntax { at }),
+            };
+            if slot.is_some() {
+                // `x^2^3` is ambiguous in LaTeX too.
+                return Err(LatexError::Syntax { at });
+            }
+            if script.is_empty() {
+                return Err(LatexError::Syntax { at });
+            }
+            *slot = Some(script);
+        }
+        Ok(())
+    }
+
+    /// A braced group or a single token, as the argument of a command or script.
+    fn argument(&mut self, depth: usize) -> Result<Vec<FormulaNode>, LatexError> {
+        if self.peek() == Some(&Token::Open) {
+            self.at += 1;
+            let row = self.row(depth, false)?;
+            self.expect(Token::Close)?;
+            return Ok(row);
+        }
+        if self.peek().is_none() {
+            return Err(LatexError::Syntax { at: self.end });
+        }
+        self.atom(depth)
+    }
+
+    /// One symbol, group, fraction or root, before its scripts. Groups give
+    /// their nodes; ignored commands give none.
+    fn atom(&mut self, depth: usize) -> Result<Vec<FormulaNode>, LatexError> {
+        let at = self.offset();
+        let Some(token) = self.peek().cloned() else {
+            return Err(LatexError::Syntax { at });
+        };
+        self.at += 1;
+        match token {
+            Token::Open => {
+                let row = self.row(depth + 1, false)?;
+                self.expect(Token::Close)?;
+                Ok(row)
+            }
+            Token::OpenBracket => Ok(vec![FormulaNode::symbol("[")]),
+            Token::CloseBracket => Ok(vec![FormulaNode::symbol("]")]),
+            Token::Command(name) if ignored(&name) => {
+                // `\left.` and `\right.` are invisible delimiters.
+                if matches!(name.as_str(), "left" | "right" | "middle")
+                    && self.peek() == Some(&Token::Char('.'))
+                {
+                    self.at += 1;
+                }
+                Ok(Vec::new())
+            }
+            Token::Command(name) if transparent(&name) => {
+                let row = self.argument(depth + 1)?;
+                // `\operatorname{sin}`, `\mathrm{ln}`: the function's own label.
+                let word: Option<String> = row
+                    .iter()
+                    .map(|node| match node {
+                        FormulaNode::Symbol {
+                            label,
+                            sub: None,
+                            sup: None,
+                        } if label.len() == 1 => Some(label.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if let Some(word) = word.filter(|w| w.len() > 1) {
+                    let text = format!("\\{word}");
+                    if formula_labels().any(|l| l == text) {
+                        return Ok(vec![FormulaNode::symbol(&text)]);
+                    }
+                }
+                Ok(row)
+            }
+            Token::Command(name)
+                if matches!(name.as_str(), "frac" | "dfrac" | "tfrac" | "cfrac") =>
+            {
+                let numerator = self.argument(depth + 1)?;
+                let denominator = self.argument(depth + 1)?;
+                if numerator.is_empty() || denominator.is_empty() {
+                    return Err(LatexError::Syntax { at });
+                }
+                Ok(vec![FormulaNode::Fraction {
+                    numerator,
+                    denominator,
+                }])
+            }
+            Token::Command(name) if name == "sqrt" => {
+                let index = if self.peek() == Some(&Token::OpenBracket) {
+                    self.at += 1;
+                    let index = self.row(depth + 1, true)?;
+                    self.expect(Token::CloseBracket)?;
+                    (!index.is_empty()).then_some(index)
+                } else {
+                    None
+                };
+                let radicand = self.argument(depth + 1)?;
+                if radicand.is_empty() {
+                    return Err(LatexError::Syntax { at });
+                }
+                Ok(vec![FormulaNode::Root {
+                    index,
+                    radicand,
+                    sub: None,
+                    sup: None,
+                }])
+            }
+            token => match label(&token) {
+                Some(label) => Ok(vec![FormulaNode::symbol(&label)]),
+                None => Err(LatexError::Unsupported {
+                    at,
+                    token: match token {
+                        Token::Command(name) => format!("\\{name}"),
+                        Token::Char(c) => c.to_string(),
+                        _ => String::new(),
+                    },
+                }),
+            },
+        }
+    }
+}
+
+/// Read LaTeX as a formula layout tree in the maths vocabulary v1.
+pub fn parse_formula_latex(source: &str) -> Result<Vec<FormulaNode>, LatexError> {
+    if source.len() > MAX_SOURCE {
+        return Err(LatexError::TooLarge);
+    }
+    let mut parser = Parser {
+        tokens: tokens(source)?,
+        at: 0,
+        end: source.len(),
+    };
+    let row = parser.row(0, false)?;
+    if parser.peek().is_some() {
+        return Err(LatexError::Syntax {
+            at: parser.offset(),
+        });
+    }
+    if row.is_empty() {
+        return Err(LatexError::Empty);
+    }
+    Ok(row)
+}
+
+/// The canonical LaTeX of a tree, as the maths recogniser writes it: one
+/// token per symbol, separated by spaces, scripts and arguments in braces.
+pub fn formula_latex(row: &[FormulaNode]) -> String {
+    let mut out = Vec::new();
+    write_row(row, &mut out);
+    out.join(" ")
+}
+
+fn write_group(row: &[FormulaNode], out: &mut Vec<String>) {
+    out.push("{".into());
+    write_row(row, out);
+    out.push("}".into());
+}
+
+fn write_scripts(
+    sub: &Option<Vec<FormulaNode>>,
+    sup: &Option<Vec<FormulaNode>>,
+    out: &mut Vec<String>,
+) {
+    if let Some(sub) = sub {
+        out.push("_".into());
+        write_group(sub, out);
+    }
+    if let Some(sup) = sup {
+        out.push("^".into());
+        write_group(sup, out);
+    }
+}
+
+fn write_row(row: &[FormulaNode], out: &mut Vec<String>) {
+    for node in row {
+        match node {
+            FormulaNode::Symbol { label, sub, sup } => {
+                out.push(label.clone());
+                write_scripts(sub, sup, out);
+            }
+            FormulaNode::Fraction {
+                numerator,
+                denominator,
+            } => {
+                out.push("\\frac".into());
+                write_group(numerator, out);
+                write_group(denominator, out);
+            }
+            FormulaNode::Root {
+                index,
+                radicand,
+                sub,
+                sup,
+            } => {
+                out.push("\\sqrt".into());
+                if let Some(index) = index {
+                    out.push("[".into());
+                    write_row(index, out);
+                    out.push("]".into());
+                }
+                write_group(radicand, out);
+                write_scripts(sub, sup, out);
+            }
+        }
+    }
+}

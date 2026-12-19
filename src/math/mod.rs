@@ -12,6 +12,9 @@
 //! fraction bar is drawn before the numerator.
 
 mod glyphs;
+mod latex;
+
+pub use latex::{formula_latex, parse_formula_latex, LatexError};
 
 use std::collections::HashMap;
 
@@ -163,6 +166,8 @@ pub enum FormulaError {
     TooLarge,
     InvalidOptions,
     Layout(LayoutError),
+    /// The LaTeX source could not be read (`layout_formula_latex`).
+    Latex(LatexError),
 }
 
 impl From<LayoutError> for FormulaError {
@@ -247,6 +252,17 @@ pub fn layout_formula(
         symbols: layout.symbols,
         edges: numbering.edges,
     })
+}
+
+/// Write a formula given as LaTeX (see `parse_formula_latex`). The same
+/// source, seed and options give the same gesture.
+pub fn layout_formula_latex(
+    source: &str,
+    seed: u64,
+    options: &FormulaOptions,
+) -> Result<FormulaGesture, FormulaError> {
+    let row = parse_formula_latex(source).map_err(FormulaError::Latex)?;
+    layout_formula(&row, seed, options)
 }
 
 // Numbering: reading order, labels and relations, before any geometry.

@@ -161,6 +161,25 @@ The gesture keeps the playback rules above. `letter` is a symbol index in readin
 
 With `Ductus::Seeded`, each symbol picks a stroke-order or shape variant from the seed and records it in `FormulaSymbol::variant`. A writer keeps one form per symbol throughout a formula, and repeated letters share one cursive shape. Examples are a two-arc or crossed `x`, an open or closed `4`, `≤` and `≥` with a horizontal bar or a bar parallel to the lower arm, a fraction bar drawn before the numerator, and a root bar added after the radicand. `Ductus::Default` always uses variant 0. The writing order can therefore differ from the reading order. Letters, digits and function names use the selected hand's cursive. Capitals are plain, as maths and physics mostly write them, and stand about as tall as digits; set `ornate_capitals` for the ornate school forms. Relations such as `=` get a thick space on each side, operators and arrows a medium one. Scripts and limits are scaled by `script_scale`. Delimiters stretch to the ink they enclose. Formulas over 512 symbols or 16 levels of nesting, empty rows and unknown labels fail.
 
+### Formulas from LaTeX
+
+`parse_formula_latex` reads LaTeX into a layout tree, and `layout_formula_latex` writes it in one call. It reads the canonical, space-separated LaTeX of the InkCommons maths recogniser (`x ^ { 2 } + \frac { a } { b }`) and the usual LaTeX of formula editors such as MathLive (`x^2+\frac{a}{b}`, `\dfrac`, `\sqrt[3]{x}`, `\left( … \right)`, `\mathrm{d}x`, `\operatorname{sin}`). Synonyms map to one label of the vocabulary: `\le` and `\leqslant` become `\leq`, `\ne` becomes `\neq`, and `\varepsilon` becomes `\epsilon`. That way, a formula keeps one form per symbol. Spacing commands, `\left`, `\right` and font commands are dropped, because the layout spaces symbols itself. `formula_latex` writes a tree back as canonical LaTeX, which is the form a round trip through recognition compares. Errors (`LatexError`) give the byte offset of an unsupported command or a missing brace.
+
+```rust
+use inkcommons_cursive::{formula_latex, layout_formula_latex, parse_formula_latex, FormulaOptions};
+
+let row = parse_formula_latex("x^2+1\\le 2").unwrap();
+assert_eq!(formula_latex(&row), "x ^ { 2 } + 1 \\leq 2");
+let gesture = layout_formula_latex("x^2+1\\le 2", 7, &FormulaOptions::default()).unwrap();
+assert_eq!(gesture.symbols.len(), 6);
+```
+
+The `formula_web` example is a small WebAssembly bridge for browsers. It takes LaTeX, a seed, a hand and flags (seeded variants, ornate capitals). It returns six numbers per point (x, y, pressure, time, symbol and pen down), the canonical LaTeX and the symbol labels:
+
+```sh
+cargo build --release --example formula_web --no-default-features --target wasm32-unknown-unknown
+```
+
 ## French text
 
 Each call accepts a single line of up to 128 Unicode scalar values. All ten hands support the following characters.

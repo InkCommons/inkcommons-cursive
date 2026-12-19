@@ -19,8 +19,9 @@ pub use inkml::{export_inkml, inkcommons_export_inkml_v1, InkmlError};
 mod letters;
 mod math;
 pub use math::{
-    formula_labels, layout_formula, Ductus, FormulaEdge, FormulaError, FormulaGesture, FormulaNode,
-    FormulaOptions, FormulaRelation, FormulaSymbol, FORMULA_X_HEIGHT,
+    formula_labels, formula_latex, layout_formula, layout_formula_latex, parse_formula_latex,
+    Ductus, FormulaEdge, FormulaError, FormulaGesture, FormulaNode, FormulaOptions,
+    FormulaRelation, FormulaSymbol, LatexError, FORMULA_X_HEIGHT,
 };
 mod school;
 pub use school::{
