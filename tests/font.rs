@@ -106,6 +106,12 @@ fn shape_contexts_and_replay() {
         assert_eq!(strokes("ob"), 1);
         assert_eq!(ids("ob")[1] == ids("lb")[1], p.school.mid_height_joins);
         assert_eq!(ids("je")[1] == ids("e")[0], preset == "eduscol-2013-b");
+        // Écriture B starts f on its upper hook, then joins from its bar.
+        assert_eq!(ids("ef")[1] == ids("f")[0], preset == "eduscol-2013-b");
+        if preset == "eduscol-2013-b" {
+            assert_eq!(strokes("fe"), 2);
+            assert_eq!(strokes("ef"), 3);
+        }
         assert_eq!(ids("bo")[1] == ids("o")[0], p.school.lift_before_rounds);
         assert_ne!(ids("le")[1], ids("lel")[1]);
         if preset == "connected" {

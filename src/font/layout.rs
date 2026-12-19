@@ -286,9 +286,12 @@ impl FontParams {
         let mut incoming = Vec::new();
         for id in bases {
             let form = glyphs[id.to_u16() as usize - 1].0;
+            // As in the engine, the pen lifts before these letters. A hooked
+            // f starts on its upper hook (Écriture B).
             let lift = self.school_forms
-                && self.school.lift_before_rounds
-                && (letters::round(form.ch) || form.ch == 'x');
+                && ((self.school.lift_before_rounds
+                    && (letters::round(form.ch) || form.ch == 'x'))
+                    || (self.school.hooked_f() && form.ch == 'f'));
             let outgoing = Form {
                 terminal: false,
                 ..form

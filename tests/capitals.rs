@@ -124,7 +124,11 @@ fn lowercase_starts_one_lift_after_a_detached_capital() {
                         "{hand:?} {mode:?} {word}: {g:.3}"
                     );
                     if hand == FrenchHand::Eduscol2013B {
-                        assert!((g - LIFT).abs() < 0.02, "{mode:?} {word}: {g:.3}");
+                        // The capitals now stand at the ascender line, so the
+                        // wide T leaves less room: the bar of t, added after
+                        // the stem, reaches a little closer than one lift.
+                        let tolerance = if word == "Tt" { 0.03 } else { 0.02 };
+                        assert!((g - LIFT).abs() < tolerance, "{mode:?} {word}: {g:.3}");
                     }
                 }
             }
