@@ -46,3 +46,7 @@ required-features = ["opentype"]
 [[example]]
 name = "make_font"
 required-features = ["font"]
+
+[[example]]
+name = "formula_web"
+crate-type = ["cdylib"]
