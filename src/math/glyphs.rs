@@ -16,13 +16,10 @@ pub(super) type Path = &'static str;
 pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
     Some(match label {
         // A variable x as two back-to-back arcs, as taught in French
-        // schools, or as a slightly curved cross.
+        // schools: a round x, never a cross that reads as a times sign.
         "x" => (
             10.,
-            &[
-                "0.5 1 c 7 -1.5 7 11.5 0.5 9;9.5 1 c 3 -1.5 3 11.5 9.5 9",
-                "0 0 q 6 4 10 10;10 0 q 4 6 0 10",
-            ],
+            &["0.5 1 c 7 -1.5 7 11.5 0.5 9;9.5 1 c 3 -1.5 3 11.5 9.5 9"],
         ),
         // An open 4 in two strokes or a closed 4 in one.
         "4" => (10., &["6 -10 0 3 10 3;7 -4 7 10", "7 10 7 -10 0 3 10 3"]),
