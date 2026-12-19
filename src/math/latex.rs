@@ -260,9 +260,7 @@ impl Parser {
                 // `x^2^3` is ambiguous in LaTeX too.
                 return Err(LatexError::Syntax { at });
             }
-            if script.is_empty() {
-                return Err(LatexError::Syntax { at });
-            }
+            // An empty script, `x^{}`, is an empty box: typing is not over.
             *slot = Some(script);
         }
         Ok(())
@@ -307,6 +305,21 @@ impl Parser {
                 }
                 Ok(Vec::new())
             }
+            Token::Command(name) if name == "placeholder" => {
+                // A formula editor's empty slot, `\placeholder[id]{}`:
+                // nothing to write, its box stays empty.
+                if self.peek() == Some(&Token::OpenBracket) {
+                    self.at += 1;
+                    while !matches!(self.peek(), None | Some(Token::CloseBracket)) {
+                        self.at += 1;
+                    }
+                    self.expect(Token::CloseBracket)?;
+                }
+                if self.peek() == Some(&Token::Open) {
+                    self.argument(depth + 1)?;
+                }
+                Ok(Vec::new())
+            }
             Token::Command(name) if transparent(&name) => {
                 let row = self.argument(depth + 1)?;
                 // `\operatorname{sin}`, `\mathrm{ln}`: the function's own label.
@@ -332,11 +345,9 @@ impl Parser {
             Token::Command(name)
                 if matches!(name.as_str(), "frac" | "dfrac" | "tfrac" | "cfrac") =>
             {
+                // An empty numerator or denominator is an empty box.
                 let numerator = self.argument(depth + 1)?;
                 let denominator = self.argument(depth + 1)?;
-                if numerator.is_empty() || denominator.is_empty() {
-                    return Err(LatexError::Syntax { at });
-                }
                 Ok(vec![FormulaNode::Fraction {
                     numerator,
                     denominator,
@@ -352,9 +363,6 @@ impl Parser {
                     None
                 };
                 let radicand = self.argument(depth + 1)?;
-                if radicand.is_empty() {
-                    return Err(LatexError::Syntax { at });
-                }
                 Ok(vec![FormulaNode::Root {
                     index,
                     radicand,

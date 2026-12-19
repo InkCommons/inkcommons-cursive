@@ -259,10 +259,8 @@ fn errors() {
         sub: None,
         sup: Some(vec![]),
     };
-    assert_eq!(
-        layout_formula(&[empty_sup], 0, &options),
-        Err(FormulaError::EmptyRow)
-    );
+    // An empty script is an empty box, not an error.
+    assert!(layout_formula(&[empty_sup], 0, &options).is_ok());
     let mut deep = s("x");
     for _ in 0..40 {
         deep = FormulaNode::Symbol {
