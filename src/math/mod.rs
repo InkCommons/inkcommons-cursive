@@ -44,6 +44,7 @@ const FORMULA_SLANT: f64 = 0.0;
 const GAP: f64 = 0.5;
 const RELATION_SPACE: f64 = 0.65;
 const OPERATOR_SPACE: f64 = 0.34;
+const SEMICOLON_SPACE: f64 = 0.2;
 /// Extra room inside a pair of delimiters, in x-heights.
 const DELIMITER_INSIDE: f64 = -0.13;
 /// Clearance between the top of a base and the baseline of its
@@ -92,6 +93,15 @@ const DIFFERENTIAL_SPACE: f64 = 0.35;
 const PRIME_GAP: f64 = 0.12;
 const PRIME_DROP: f64 = 0.1;
 const PRIME_TOP: f64 = 1.6;
+/// Marks over a group: the gap between the group's ink and the mark (an
+/// arrow's lower barb), a short vector
+/// arrow's margin past its letter and least half-length, the overhang of a
+/// long arrow or line, and an arrow head's length, in x-heights.
+const ACCENT_GAP: f64 = 0.25;
+const VEC_MARGIN: f64 = 0.12;
+const VEC_HALF: f64 = 0.4;
+const ACCENT_OVERHANG: f64 = 0.06;
+const ARROW_HEAD: f64 = 0.3;
 /// Height of the integral sign in glyph scale and of its centre above the
 /// baseline, in x-heights.
 const INTEGRAL_HEIGHT: f64 = 2.53;
@@ -125,6 +135,15 @@ pub enum FormulaNode {
     Root {
         index: Option<Vec<FormulaNode>>,
         radicand: Vec<FormulaNode>,
+        sub: Option<Vec<FormulaNode>>,
+        sup: Option<Vec<FormulaNode>>,
+    },
+    /// A mark over or under a group, written after it: `\vec`,
+    /// `\overrightarrow`, `\overleftarrow`, `\overline` or `\underline`,
+    /// with optional scripts on the whole (`\vec{e}_x`).
+    Accent {
+        label: String,
+        body: Vec<FormulaNode>,
         sub: Option<Vec<FormulaNode>>,
         sup: Option<Vec<FormulaNode>>,
     },
@@ -285,11 +304,16 @@ pub fn formula_labels() -> impl Iterator<Item = &'static str> {
 
 /// Forms the layout also writes beyond the vocabulary v1: the variant
 /// Greek letters, each with its own handwritten shape, the Greek letters of
-/// the vocabulary v2 draft and the composition ring `\circ`. A variant's
+/// the vocabulary v2 draft, the composition ring `\circ`, and the vector
+/// notation of the v2 draft: marks over a group (`\vec`, `\overrightarrow`…),
+/// `\wedge`, `\perp`, the norm bars `\lVert` and `\rVert`, the dotless
+/// `\imath` and `\jmath`, `;`, `:` and `\ast`. None of these is in v1, so
+/// synthetic training data leaves them out until the vocabulary has their
+/// classes. A variant's
 /// symbol keeps the label of its letter in v1 (`formula_truth`), so
 /// `\varphi` is written φ and labelled `\phi`, the same class as the closed
 /// ϕ of `\phi`.
-const FORMS: [&str; 13] = [
+const FORMS: &[&str] = &[
     "\\varepsilon",
     "\\vartheta",
     "\\varphi",
@@ -303,12 +327,26 @@ const FORMS: [&str; 13] = [
     "\\Phi",
     "\\Psi",
     "\\circ",
+    "\\vec",
+    "\\overrightarrow",
+    "\\overleftarrow",
+    "\\overline",
+    "\\underline",
+    "\\wedge",
+    "\\perp",
+    "\\lVert",
+    "\\rVert",
+    "\\imath",
+    "\\jmath",
+    "\\ast",
+    ";",
+    ":",
 ];
 
 /// Every label the layout accepts in a tree: `formula_labels` and the
 /// variant forms and extra Greek letters it can draw.
 pub fn formula_forms() -> impl Iterator<Item = &'static str> {
-    formula_labels().chain(FORMS)
+    formula_labels().chain(FORMS.iter().copied())
 }
 
 /// The label a symbol drawn as `form` gets in the output: the vocabulary v1
@@ -398,6 +436,12 @@ enum Numbered {
         sub: Option<Vec<Numbered>>,
         sup: Option<Vec<Numbered>>,
     },
+    Accent {
+        index: u32,
+        body: Vec<Numbered>,
+        sub: Option<Vec<Numbered>>,
+        sup: Option<Vec<Numbered>>,
+    },
 }
 
 impl Numbered {
@@ -405,7 +449,8 @@ impl Numbered {
         match self {
             Numbered::Symbol { index, .. }
             | Numbered::Fraction { index, .. }
-            | Numbered::Root { index, .. } => *index,
+            | Numbered::Root { index, .. }
+            | Numbered::Accent { index, .. } => *index,
         }
     }
 }
@@ -423,7 +468,18 @@ fn takes_limits(label: &str) -> bool {
 }
 
 fn is_delimiter(label: &str) -> bool {
-    matches!(label, "(" | ")" | "[" | "]" | "\\{" | "\\}" | "|")
+    matches!(
+        label,
+        "(" | ")" | "[" | "]" | "\\{" | "\\}" | "|" | "\\lVert" | "\\rVert"
+    )
+}
+
+/// Marks written over or under a group (`FormulaNode::Accent`).
+fn is_accent(label: &str) -> bool {
+    matches!(
+        label,
+        "\\vec" | "\\overrightarrow" | "\\overleftarrow" | "\\overline" | "\\underline"
+    )
 }
 
 impl Numbering {
@@ -486,7 +542,7 @@ impl Numbering {
         use FormulaRelation::*;
         Ok(match node {
             FormulaNode::Symbol { label, sub, sup } => {
-                if label == "\\sqrt" || !formula_forms().any(|l| l == label) {
+                if label == "\\sqrt" || is_accent(label) || !formula_forms().any(|l| l == label) {
                     return Err(FormulaError::UnsupportedSymbol(label.clone()));
                 }
                 let index = self.push(label)?;
@@ -527,6 +583,29 @@ impl Numbering {
                     index,
                     root_index,
                     radicand,
+                    sub,
+                    sup,
+                }
+            }
+            FormulaNode::Accent {
+                label,
+                body,
+                sub,
+                sup,
+            } => {
+                if !is_accent(label) {
+                    return Err(FormulaError::UnsupportedSymbol(label.clone()));
+                }
+                let index = self.push(label)?;
+                // The mark is the parent: the group is below an arrow or a
+                // line over it, above a line under it.
+                let relation = if label == "\\underline" { Above } else { Below };
+                let body = self.child(index, Some(body), relation, depth)?.unwrap();
+                let sub = self.child(index, sub.as_ref(), Sub, depth)?;
+                let sup = self.child(index, sup.as_ref(), Sup, depth)?;
+                Numbered::Accent {
+                    index,
+                    body,
                     sub,
                     sup,
                 }
@@ -805,8 +884,8 @@ impl Layout<'_> {
                     let label = self.label(*index);
                     (
                         extra_spacing(&label),
-                        matches!(label.as_str(), ")" | "]" | "\\}"),
-                        matches!(label.as_str(), "(" | "[" | "\\{"),
+                        matches!(label.as_str(), ")" | "]" | "\\}" | "\\rVert"),
+                        matches!(label.as_str(), "(" | "[" | "\\{" | "\\lVert"),
                     )
                 }
                 _ => (0., false, false),
@@ -881,6 +960,15 @@ impl Layout<'_> {
             } => {
                 let root = self.root(*index, root_index.as_deref(), radicand, scale)?;
                 self.scripts(root, *index, sub.as_deref(), sup.as_deref(), scale)
+            }
+            Numbered::Accent {
+                index,
+                body,
+                sub,
+                sup,
+            } => {
+                let ink = self.accent(*index, body, scale)?;
+                self.scripts(ink, *index, sub.as_deref(), sup.as_deref(), scale)
             }
         }
     }
@@ -1072,6 +1160,61 @@ impl Layout<'_> {
         Ok(base)
     }
 
+    /// A group and the mark over or under it, written after the group: an
+    /// arrow's shaft in its direction, then its head as one stroke (or the
+    /// shaft and the upper barb, then the lower barb), or a single line.
+    fn accent(&mut self, index: u32, body: &[Numbered], scale: f64) -> Result<Ink, FormulaError> {
+        let label = self.label(index);
+        let mut ink = self.row(body, scale)?;
+        let lean = self.options.pen.slant / self.options.pen.width;
+        let (left, right) = ink.written(lean);
+        // An arrow's head reaches below its shaft: the gap is to the barb.
+        let arrow = !matches!(label.as_str(), "\\overline" | "\\underline");
+        let reach = if arrow { 0.55 * ARROW_HEAD } else { 0. };
+        let y = if label == "\\underline" {
+            ink.bottom.max(0.) + ACCENT_GAP * H * scale
+        } else {
+            ink.top - (ACCENT_GAP + reach) * H * scale
+        } + self.jitter(0.03 * H * scale);
+        let (x0, x1) = match label.as_str() {
+            // A short arrow over its letter, centred.
+            "\\vec" => {
+                let middle = (left + right) / 2.;
+                let half = ((right - left) / 2. + VEC_MARGIN * H * scale).max(VEC_HALF * H * scale);
+                (middle - half, middle + half)
+            }
+            // From the group's left edge to a little past its right edge.
+            _ => (
+                left - ACCENT_OVERHANG * H * scale,
+                right + 2. * ACCENT_OVERHANG * H * scale,
+            ),
+        };
+        // Back from written to layout coordinates at the mark's height.
+        let (x0, x1) = (x0 + y * lean, x1 + y * lean);
+        let tilt = self.jitter(0.03 * H * scale);
+        let (a, b) = ((x0, y + tilt), (x1, y - tilt));
+        let (length, half) = (ARROW_HEAD * H * scale, 0.55 * ARROW_HEAD * H * scale);
+        let strokes = match label.as_str() {
+            "\\overline" | "\\underline" => vec![line(&[a, b])],
+            _ => {
+                let leftward = label == "\\overleftarrow";
+                let (start, tip) = if leftward { (b, a) } else { (a, b) };
+                let back = if leftward { length } else { -length };
+                let upper = (tip.0 + back, tip.1 - half);
+                let lower = (tip.0 + back, tip.1 + half);
+                let variant = self.habit(&label, 2);
+                self.symbols[index as usize].variant = variant as u8;
+                if variant == 0 {
+                    vec![line(&[start, tip]), line(&[upper, tip, lower])]
+                } else {
+                    vec![line(&[start, tip, upper]), line(&[tip, lower])]
+                }
+            }
+        };
+        ink.append(Ink::new(index, strokes));
+        Ok(ink)
+    }
+
     fn fraction(
         &mut self,
         index: u32,
@@ -1207,7 +1350,11 @@ fn default_share(form: &str) -> Option<f64> {
 fn extra_spacing(label: &str) -> f64 {
     match label {
         "=" | "\\neq" | "<" | ">" | "\\leq" | "\\geq" | "\\approx" => RELATION_SPACE,
-        "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" | "\\circ" => OPERATOR_SPACE,
+        "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" | "\\circ" | "\\wedge" | "\\ast"
+        | ":" => OPERATOR_SPACE,
+        "\\perp" => RELATION_SPACE,
+        // The French interval and coordinate separator: [0 ; 1], (x ; y).
+        ";" => SEMICOLON_SPACE,
         _ => 0.,
     }
 }
@@ -1265,6 +1412,15 @@ fn delimiter(label: &str, top: f64, bottom: f64, scale: f64) -> Vec<Vec<(f64, f6
                 &mut stroke,
             );
         }
+        // ‖: two bars, each top to bottom.
+        "\\lVert" | "\\rVert" => {
+            let x = 0.1 * H * scale;
+            let gap = 0.2 * H * scale;
+            return vec![
+                line(&[(x, top), (x, bottom)]),
+                line(&[(x + gap, top), (x + gap, bottom)]),
+            ];
+        }
         _ => stroke = line(&[(0.1 * H * scale, top), (0.1 * H * scale, bottom)]),
     }
     vec![stroke]
@@ -1284,8 +1440,8 @@ fn delimiter_extents(
     let mut bar: Option<usize> = None;
     for (i, label) in labels.iter().enumerate() {
         match label.as_deref() {
-            Some("(" | "[" | "\\{") => open.push(i),
-            Some(")" | "]" | "\\}") => {
+            Some("(" | "[" | "\\{" | "\\lVert") => open.push(i),
+            Some(")" | "]" | "\\}" | "\\rVert") => {
                 if let Some(j) = open.pop() {
                     partner[i] = Some(j);
                     partner[j] = Some(i);

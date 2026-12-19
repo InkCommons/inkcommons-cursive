@@ -210,6 +210,29 @@ const SHEET: &[(&str, &[&str])] = &[
             "f^{\\prime}\\left(x\\right)=\\frac{d}{\\differentialD x}\\sin\\left(x\\right)",
         ],
     ),
+    (
+        "Vectors and notation",
+        &[
+            "\\vec{u}",
+            "\\vec{k}+\\vec{F}",
+            "\\vec{e}_x",
+            "\\overrightarrow{OM}",
+            "\\overrightarrow{AB}=\\overrightarrow{AC}+\\overrightarrow{CB}",
+            "\\overleftarrow{AB}",
+            "\\overline{z}",
+            "\\underline{x}",
+            "\\lVert\\vec{u}\\rVert",
+            "\\left\\Vert\\vec{u}\\right\\Vert",
+            "\\vec{u}\\cdot\\vec{v}",
+            "\\vec{u}\\wedge\\vec{v}",
+            "\\vec{u}\\perp\\vec{v}",
+            "\\vec{i}+\\vec{j}",
+            "(x\\,;y)",
+            "a:b",
+            "2*3",
+            "\\mathrm{abs}(x)",
+        ],
+    ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
 /// starts, its number and an arrow along it.
@@ -379,6 +402,12 @@ fn token(label: &str) -> String {
         "\\div" => symbol("÷"),
         "\\cdot" => symbol("⋅"),
         "\\circ" => symbol("∘"),
+        "\\wedge" => symbol("∧"),
+        "\\perp" => symbol("⊥"),
+        "\\ast" => symbol("∗"),
+        ":" => symbol(":"),
+        ";" => symbol(";"),
+        "\\lVert" | "\\rVert" => "<mo stretchy=\"false\">‖</mo>".into(),
         "'" => symbol("′"),
         "\\neq" => symbol("≠"),
         "\\leq" => symbol("⩽"),
@@ -421,6 +450,8 @@ fn token(label: &str) -> String {
                 "Lambda" => "Λ",
                 "Phi" => "Φ",
                 "Psi" => "Ψ",
+                "imath" => "ı",
+                "jmath" => "ȷ",
                 "Sigma" => "Σ",
                 "Pi" => "Π",
                 "Omega" => "Ω",
@@ -499,6 +530,69 @@ fn mathml(node: &FormulaNode) -> String {
                 ),
             }
         }
+        // Marks over a group. Not named: older revisions built with
+        // `--rev` have no such node.
+        #[allow(unreachable_patterns)]
+        other => accent(other),
+    }
+}
+
+/// MathML of a mark over or under a group, from its canonical LaTeX
+/// (`\vec { u } _ { x }`).
+fn accent(node: &FormulaNode) -> String {
+    let text = inkcommons_cursive::formula_latex(std::slice::from_ref(node));
+    let tokens: Vec<&str> = text.split(' ').collect();
+    // The groups after the label: {body}, then optional _ {sub} and ^ {sup}.
+    let mut groups: Vec<(String, String)> = Vec::new();
+    let mut i = 1;
+    let mut kind = String::new();
+    while i < tokens.len() {
+        if tokens[i] == "_" || tokens[i] == "^" {
+            kind = tokens[i].into();
+            i += 1;
+            continue;
+        }
+        let mut depth = 0;
+        let start = i;
+        while i < tokens.len() {
+            depth += (tokens[i] == "{") as i32 - (tokens[i] == "}") as i32;
+            i += 1;
+            if depth == 0 {
+                break;
+            }
+        }
+        let inner = tokens[start + 1..i - 1].join(" ");
+        groups.push((std::mem::take(&mut kind), inner));
+    }
+    let row = |latex: &str| {
+        parse_formula_latex(latex)
+            .map(|r| mathml_row(&r))
+            .unwrap_or_else(|_| "<mrow></mrow>".into())
+    };
+    let body = groups.first().map(|(_, b)| row(b)).unwrap_or_default();
+    let (mark, under) = match tokens[0] {
+        "\\overleftarrow" => ("←", false),
+        "\\overline" => ("‾", false),
+        "\\underline" => ("_", true),
+        _ => ("→", false),
+    };
+    let stretchy = if tokens[0] == "\\vec" {
+        "false"
+    } else {
+        "true"
+    };
+    let base = if under {
+        format!("<munder accentunder=\"true\">{body}<mo stretchy=\"true\">{mark}</mo></munder>")
+    } else {
+        format!("<mover accent=\"true\">{body}<mo stretchy=\"{stretchy}\">{mark}</mo></mover>")
+    };
+    let sub = groups.iter().find(|(k, _)| k == "_").map(|(_, g)| row(g));
+    let sup = groups.iter().find(|(k, _)| k == "^").map(|(_, g)| row(g));
+    match (sub, sup) {
+        (None, None) => base,
+        (Some(a), None) => format!("<msub>{base}{a}</msub>"),
+        (None, Some(b)) => format!("<msup>{base}{b}</msup>"),
+        (Some(a), Some(b)) => format!("<msubsup>{base}{a}{b}</msubsup>"),
     }
 }
 
