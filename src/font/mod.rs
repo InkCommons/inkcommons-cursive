@@ -1,10 +1,12 @@
 //! Static French handwriting fonts, for native and WebAssembly clients.
 mod layout;
+mod metadata;
 mod outline;
 mod params;
 mod paths;
 
-pub use params::{Capitals, FontParams, PRESETS};
+pub use metadata::{format_date, parse_date, CopyrightMode, FontMetadata, BASE_COPYRIGHT};
+pub use params::{Capitals, FontParams, METADATA_KEYS, PRESETS};
 const EM: f64 = 2048.;
 
 use kurbo::BezPath;
@@ -34,17 +36,14 @@ fn names(params: &FontParams) -> Name {
     if ps.is_empty() {
         ps = "InkCommonsRegular".into()
     }
-    let records = [
-        (0, "Copyright (c) 2026 Sébastien Celles".into()),
+    let mut records = params.metadata.records(&ps);
+    records.extend([
         (1, params.family.clone()),
         (2, params.style.clone()),
-        (3, format!("1.000;INKC;{ps}")),
         (4, full),
-        (5, "Version 1.000".into()),
         (6, ps),
-        (13, include_str!("OFL.txt").into()),
-        (14, "https://openfontlicense.org/".into()),
-    ];
+    ]);
+    records.sort_by_key(|r| r.0);
     Name::new(
         records
             .into_iter()
@@ -99,13 +98,14 @@ pub fn build(params: &FontParams) -> Result<Vec<u8>, &'static str> {
         }
     }
     let (glyf, loca, format) = builder.build();
+    let (created, modified) = params.metadata.timestamps();
     let head = Head {
-        font_revision: Fixed::ONE,
+        font_revision: Fixed::from_f64(params.metadata.revision()),
         units_per_em: EM as u16,
         flags: Flags::BASELINE_AT_Y_0 | Flags::LSB_AT_X_0,
         lowest_rec_ppem: 8,
-        created: LongDateTime::new(3800000000),
-        modified: LongDateTime::new(3800000000),
+        created: LongDateTime::new(created),
+        modified: LongDateTime::new(modified),
         x_min: bounds.x_min,
         y_min: bounds.y_min,
         x_max: bounds.x_max,
@@ -139,7 +139,7 @@ pub fn build(params: &FontParams) -> Result<Vec<u8>, &'static str> {
         ul_unicode_range_2: (1 << 5) | (1 << 9) | (1 << 6),
         ul_code_page_range_1: Some(1),
         ul_code_page_range_2: Some(0),
-        ach_vend_id: Tag::new(b"INKC"),
+        ach_vend_id: Tag::new(&params.metadata.vendor_tag()),
         s_typo_ascender: asc,
         s_typo_descender: -desc,
         us_win_ascent: asc.max(bounds.y_max) as u16,
@@ -204,4 +204,50 @@ pub fn build(params: &FontParams) -> Result<Vec<u8>, &'static str> {
         font.add_raw(Tag::new(b"ICgs"), gestures);
     }
     Ok(font.build())
+}
+
+thread_local! {
+    static FFI_RESULT: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// C ABI for Python and other local hosts. Build a font from a version 1
+/// settings query (see [`FontParams::from_query`]), including metadata keys.
+/// Returns the font size, or the negated length of a UTF-8 error message,
+/// or `isize::MIN` for invalid arguments. Copy the font or message with
+/// [`inkcommons_font_take_v1`] on the same thread before the next call.
+///
+/// # Safety
+/// `query` must point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_font_build_v1(query: *const u8, len: usize) -> isize {
+    if query.is_null() || len > 1 << 20 {
+        return isize::MIN;
+    }
+    let result = std::str::from_utf8(std::slice::from_raw_parts(query, len))
+        .map_err(|_| "Invalid UTF-8")
+        .and_then(FontParams::from_query)
+        .and_then(|params| build(&params));
+    let (data, sign) = match result {
+        Ok(data) => (data, 1),
+        Err(message) => (message.as_bytes().to_vec(), -1),
+    };
+    let size = data.len() as isize * sign;
+    FFI_RESULT.set(data);
+    size
+}
+
+/// Copy the last result of [`inkcommons_font_build_v1`]. Returns the number
+/// of bytes copied, or -3 when `capacity` is too small.
+///
+/// # Safety
+/// `output` must point to `capacity` writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn inkcommons_font_take_v1(output: *mut u8, capacity: usize) -> isize {
+    FFI_RESULT.with_borrow(|data| {
+        if output.is_null() || capacity < data.len() {
+            return -3;
+        }
+        std::ptr::copy_nonoverlapping(data.as_ptr(), output, data.len());
+        data.len() as isize
+    })
 }

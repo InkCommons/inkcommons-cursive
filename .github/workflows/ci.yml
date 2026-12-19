@@ -48,3 +48,7 @@ jobs:
         run: |
           cargo build --release
           PYTHONPATH="$PWD/python" python -m unittest discover -s tests
+      - name: Python font wrapper against a font-enabled library
+        run: |
+          cargo build --release --features font
+          PYTHONPATH="$PWD/python" python -m unittest discover -s tests -p 'test_font_python.py'

@@ -219,3 +219,52 @@ def export_inkml(text: str, points: list[PenPoint], *, hand: str = 'connected',
     if fn(*args, output, size) != size:
         raise RuntimeError('Could not export the layout as InkML')
     return output.raw.decode('utf-8')
+
+
+FONT_METADATA_KEYS = (
+    'copyright', 'copyright_mode', 'designer', 'designer_url', 'manufacturer',
+    'vendor_url', 'vendor_id', 'version', 'version_label', 'description',
+    'license', 'license_url', 'unique_id', 'created', 'modified')
+
+
+def build_font(preset: str = 'connected', *, metadata: dict | None = None, **settings) -> bytes:
+    """Build a TrueType font with the engine's font writer.
+
+    ``settings`` take the same keys as the version 1 settings query and the
+    ``make_font`` command line, for example ``slant=0.1`` or
+    ``family='My notebook'``. ``metadata`` takes the optional author keys in
+    ``FONT_METADATA_KEYS``; a provided ``copyright`` is appended to the base
+    notice unless ``copyright_mode='replace'``. Dates accept Unix seconds,
+    ``YYYY-MM-DD`` or ``YYYY-MM-DDTHH:MM:SSZ``. Requires a library built with
+    ``cargo build --release --features font``.
+    """
+    from urllib.parse import quote
+    metadata = dict(metadata or {})
+    unknown = set(metadata) - set(FONT_METADATA_KEYS)
+    if unknown:
+        raise ValueError(f'Unknown metadata keys: {", ".join(sorted(unknown))}')
+    fields = [('preset', preset), *settings.items(), *metadata.items()]
+
+    def show(value) -> str:
+        return ('true' if value else 'false') if isinstance(value, bool) else str(value)
+
+    query = 'v=1' + ''.join(f'&{key}={quote(show(value), safe="")}' for key, value in fields)
+    data = query.encode()
+    library = _library()
+    try:
+        build, take = library.inkcommons_font_build_v1, library.inkcommons_font_take_v1
+    except AttributeError:
+        raise RuntimeError('Rebuild the Rust library with --features font') from None
+    build.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+    build.restype = ctypes.c_ssize_t
+    take.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    take.restype = ctypes.c_ssize_t
+    size = build(data, len(data))
+    if size == -sys.maxsize - 1:
+        raise ValueError('Invalid font settings')
+    out = ctypes.create_string_buffer(abs(size))
+    if take(out, abs(size)) != abs(size):
+        raise RuntimeError('Could not read the font')
+    if size < 0:
+        raise ValueError(out.raw.decode())
+    return out.raw

@@ -43,6 +43,7 @@ Pass `v=1&preset=ecole&slant=0.1&family=My+Notebook` to `from_query`. The preset
 | capitals | Default uppercase forms in the font, one of `ornate`, `plain` or `word` |
 | ligatures, ornate, alternates, kerning, gestures | Include optional OpenType lookups and experimental gesture data |
 | family, style | Printable names of 1–48 characters each |
+| copyright, copyright_mode, designer, designer_url, manufacturer, vendor_url, vendor_id, version, version_label, description, license, license_url, unique_id, created, modified | Optional author, version, licence and date records. See [Author and version metadata](opentype.md#author-and-version-metadata). Omitted from `to_query` when unset |
 
 ## How the outlines join
 
@@ -56,8 +57,8 @@ Optional `liga` combines li. When ornate forms are included, `ss01` selects them
 
 Enable `gestures` to embed an [ICgs version 2](icgs.md) table. This retains the reader's 512-record limit, with up to two em per coordinate. Excessively wide or tall gestures return an error. Replay uses a trusted original font and the reader's own mark schedule, speed and pressure. Timing choices alone need not change static ink. Subsetting or renumbering invalidates the records.
 
-Fixed timestamps, ordered lookups and seeded paths give repeatable bytes on the same build. Floating-point curve sampling can differ between targets, so tests check structure across presets and compare repeated builds locally.
+Fixed timestamps (unless `created` or `modified` is set), ordered lookups and seeded paths give repeatable bytes on the same build. Floating-point curve sampling can differ between targets, so tests check structure across presets and compare repeated builds locally.
 
 ## License
 
-The engine remains under the [MIT license](../LICENSE). The generated fonts carry the [SIL Open Font License 1.1](../src/font/OFL.txt) in name ID 13 and the license URL in ID 14. Keep the copyright and license with redistributed fonts. No reserved font names are specified.
+The engine remains under the [MIT license](../LICENSE). The generated fonts carry the [SIL Open Font License 1.1](../src/font/OFL.txt) in name ID 13 and the license URL in ID 14. Keep the copyright and license with redistributed fonts. No reserved font names are specified. A provided copyright notice is added after the base notice by default. See [Copyright notice](opentype.md#copyright-notice) for the replace mode.

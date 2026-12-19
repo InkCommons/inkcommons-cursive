@@ -4,6 +4,10 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod√
 
 ## Unreleased
 
+### Added
+
+- **Font metadata.** `FontParams::metadata` sets the designer, manufacturer, URLs, vendor ID, version, description, unique ID and `head` dates of generated fonts, from Rust, the settings query, `make_font` flags, Python `build_font` and the WebAssembly generator. A provided copyright notice follows the base notice unless `copyright_mode=replace`. Fonts built without metadata are unchanged byte for byte.
+
 ### Changed
 
 - **√âcriture B f.** The f starts with a hook turned to the right at the t height (1.625 body units), descends to the lower line and ends with the left hook of g, j and y. The bar at body height is a second stroke, drawn from left to right after the stem (pp. 24 and 26, ductus p. 31). The pen lifts before f.
