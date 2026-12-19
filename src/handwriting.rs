@@ -573,6 +573,7 @@ pub(crate) fn plan_with_advance(
         (true, _) => MarkTiming::Lift,
     };
     let mut context = style.capital_context;
+    let identifiers = crate::capitals::plain_tokens(text);
     let mut input = text.chars().enumerate().peekable();
     let mut chars = std::iter::from_fn(|| {
         let (index, mut ch) = input.next()?;
@@ -589,8 +590,13 @@ pub(crate) fn plan_with_advance(
     while let Some((index, ch)) = chars.next() {
         starts[index] = cursor;
         let after_capital = capital_edge.take();
+        // Acronyms, identifiers and units keep plain capitals when a plain
+        // form exists (see capitals::plain_tokens).
+        let identifier =
+            identifiers[index].filter(|_| crate::capitals::plain(letters::base(ch)).is_some());
         let plain = ch.is_uppercase()
             && (school.is_some_and(|s| s.print_capitals)
+                || identifier.is_some()
                 || !style.ornate_capitals.applies(context));
         context = context.after(ch);
         if matches!(ch, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
@@ -672,6 +678,9 @@ pub(crate) fn plan_with_advance(
             if let Some(ruling) = model.proportions {
                 scale = ruling.upper_height / 2.52;
             }
+        } else if plain && identifier == Some(crate::capitals::PlainToken::Numeric) {
+            // Plain capitals are 2.52 units tall, digits 2.
+            scale = 2. / 2.52;
         }
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;
