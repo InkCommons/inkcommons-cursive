@@ -46,23 +46,24 @@ const RELATION_SPACE: f64 = 0.65;
 const OPERATOR_SPACE: f64 = 0.34;
 /// Extra room inside a pair of delimiters, in x-heights.
 const DELIMITER_INSIDE: f64 = -0.13;
-/// Lowest bottom of a superscript above the baseline, and its height
-/// below the top of a tall base, in x-heights.
-const SUP_RAISE: f64 = 1.5;
-const SUP_OVER_BASE: f64 = -0.3;
+/// Clearance between the top of a base and the baseline of its
+/// superscript, in x-heights. A base lower than the x-height counts as
+/// reaching it, so after a lowercase letter the superscript sits 1.2 x up.
+const SUP_CLEAR: f64 = 0.2;
 /// Baseline of a subscript below the baseline, in x-heights.
 const SUB_DROP: f64 = 0.65;
-/// Horizontal room between a base and its superscript or subscript.
-const SUP_GAP: f64 = 0.05;
+/// Horizontal room between the right edge of a base's ink and its
+/// superscript or subscript, in x-heights.
+const SUP_GAP: f64 = 0.1;
 const SUB_GAP: f64 = 0.46;
 /// Room between a fraction bar and its numerator or denominator, and the
 /// bar's length beyond the wider part, in x-heights. The bar lies on the
 /// maths axis.
 const FRACTION_GAP: f64 = 0.6;
 const FRACTION_OVERHANG: f64 = 0.44;
-/// Share of the overhang left of the numerator and denominator: 0.5
-/// centres them on the bar.
-const FRACTION_CENTRE: f64 = 0.1;
+/// Largest random shift of a numerator or denominator off the centre of
+/// its bar, in x-heights.
+const FRACTION_JITTER: f64 = 0.05;
 /// Integral bounds: the lower bound's start right of the sign's foot, the
 /// upper bound's start right of the sign, in x-heights.
 const INTEGRAL_LOWER_X: f64 = 0.84;
@@ -835,8 +836,8 @@ impl Layout<'_> {
                     SUP_GAP
                 };
                 let x = base.x1 + gap * H * scale;
-                let baseline = (-SUP_RAISE * H * scale).min(base.top + SUP_OVER_BASE * H * scale)
-                    + self.jitter(0.05 * H * scale);
+                let top = base.top.min(-H * scale);
+                let baseline = top - SUP_CLEAR * H * scale + self.jitter(0.05 * H * scale);
                 ink.translate(x - ink.x0, baseline);
             }
             upper = Some(ink);
@@ -869,13 +870,27 @@ impl Layout<'_> {
             + self.jitter(0.08 * H * scale);
         let axis = AXIS * scale;
         let gap = FRACTION_GAP * H * scale;
-        top.translate(
-            (width - top.width()) * FRACTION_CENTRE - top.x0 + self.jitter(0.06 * H),
-            axis - gap - top.bottom,
-        );
+        let (top_dy, bottom_dy) = (axis - gap - top.bottom, axis + gap - bottom.top);
+        // The pen's shear (`x * width - y * slant`) moves ink right the
+        // higher it lies: place each part so that, once written, the middle
+        // of its ink is the middle of the bar.
+        let pen = &self.options.pen;
+        let written = |x: f64, y: f64| x * pen.width - y * pen.slant;
+        let bar_middle = written(width / 2., axis);
+        let offset = |part: &Ink, dy: f64| {
+            let (low, high) = part
+                .items
+                .iter()
+                .flat_map(|item| &item.points)
+                .map(|&(x, y)| written(x, y + dy))
+                .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)));
+            (bar_middle - (low + high) / 2.) / pen.width
+        };
+        let (top_dx, bottom_dx) = (offset(&top, top_dy), offset(&bottom, bottom_dy));
+        top.translate(top_dx + self.noise() * FRACTION_JITTER * H * scale, top_dy);
         bottom.translate(
-            (width - bottom.width()) * FRACTION_CENTRE - bottom.x0 + self.jitter(0.06 * H),
-            axis + gap - bottom.top,
+            bottom_dx + self.noise() * FRACTION_JITTER * H * scale,
+            bottom_dy,
         );
         let tilt = self.jitter(0.04 * H * scale);
         let bar = Ink::new(
