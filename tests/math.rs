@@ -965,3 +965,167 @@ fn primes_sit_at_the_top_right_of_their_base() {
         }
     }
 }
+
+#[test]
+fn vector_arrows_are_written_after_their_letters_and_clear_them() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..12 {
+            for latex in [
+                "\\vec{u}",
+                "\\vec{k}",
+                "\\vec{F}",
+                "\\overrightarrow{AB}",
+                "\\overleftarrow{AB}",
+                "\\vec{e}_x",
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let arrow = gesture
+                    .symbols
+                    .iter()
+                    .position(|s| is_mark(&s.label))
+                    .unwrap() as u32;
+                // The group is below the arrow in the label graph.
+                assert!(gesture.edges.iter().any(|e| e.parent == arrow
+                    && e.child == arrow + 1
+                    && e.relation == FormulaRelation::Below));
+                let body: Vec<u32> = gesture
+                    .edges
+                    .iter()
+                    .filter(|e| e.relation != FormulaRelation::Sub)
+                    .flat_map(|e| [e.parent, e.child])
+                    .filter(|&i| i != arrow)
+                    .collect();
+                let first_arrow = gesture
+                    .points
+                    .iter()
+                    .position(|p| p.letter == arrow)
+                    .unwrap();
+                // Every point of the letters comes before the arrow.
+                for &b in &body {
+                    let last = gesture.points.iter().rposition(|p| p.letter == b).unwrap();
+                    assert!(last < first_arrow, "{latex} seed {seed}");
+                }
+                let mark = bounds(&gesture, arrow);
+                let letters = body
+                    .iter()
+                    .map(|&b| bounds(&gesture, b))
+                    .fold((f64::MAX, f64::MIN, f64::MAX, f64::MIN), |a, b| {
+                        (a.0.min(b.0), a.1.max(b.1), a.2.min(b.2), a.3.max(b.3))
+                    });
+                // Above the tallest letter, ascenders and capitals included.
+                assert!(
+                    letters.2 - mark.3 > 0.12 * h,
+                    "{latex} seed {seed}: {}",
+                    letters.2 - mark.3
+                );
+                assert!(letters.2 - mark.3 < 0.6 * h, "{latex} seed {seed}");
+                // A long arrow spans its group; a short one is centred on it.
+                let middle = |b: (f64, f64, f64, f64)| (b.0 + b.1) / 2.;
+                if latex.contains("over") {
+                    assert!(
+                        mark.0 < letters.0 + 0.2 * h && mark.1 > letters.1 - 0.1 * h,
+                        "{latex} seed {seed}"
+                    );
+                } else {
+                    assert!(
+                        (middle(mark) - middle(letters)).abs() < 0.3 * h,
+                        "{latex} seed {seed}"
+                    );
+                }
+                let strokes = strokes_of(&gesture, arrow);
+                assert_eq!(strokes.len(), 2, "{latex}: shaft and head");
+                let (start, end) = (strokes[0][0], *strokes[0].last().unwrap());
+                if latex.contains("overleftarrow") {
+                    assert!(end.0 < start.0);
+                } else {
+                    assert!(end.0 > start.0, "{latex}: left to right");
+                }
+            }
+        }
+    }
+}
+
+fn is_mark(label: &str) -> bool {
+    matches!(
+        label,
+        "\\vec" | "\\overrightarrow" | "\\overleftarrow" | "\\overline" | "\\underline"
+    )
+}
+
+#[test]
+fn the_arrow_head_is_its_own_stroke_by_default() {
+    let options = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    let gesture = layout_formula_latex("\\vec{u}", 0, &options).unwrap();
+    assert_eq!(gesture.symbols[0].variant, 0);
+    let strokes = strokes_of(&gesture, 0);
+    // The shaft alone, then both barbs in one stroke through the tip.
+    assert!(strokes[0]
+        .iter()
+        .all(|p| (p.1 - strokes[0][0].1).abs() < 0.05));
+    let tip = *strokes[0].last().unwrap();
+    assert!(strokes[1]
+        .iter()
+        .any(|p| (p.0 - tip.0).hypot(p.1 - tip.1) < 0.01));
+    // The seed sometimes joins the upper barb to the shaft.
+    let joined = (0..40)
+        .filter(|&seed| {
+            layout_formula_latex("\\vec{u}", seed, &FormulaOptions::default())
+                .unwrap()
+                .symbols[0]
+                .variant
+                == 1
+        })
+        .count();
+    assert!((8..32).contains(&joined), "{joined}");
+}
+
+#[test]
+fn vector_notation_reads_and_keeps_the_v1_vocabulary() {
+    assert_eq!(formula_labels().count(), 118);
+    let labels = |latex: &str| -> Vec<String> {
+        layout_formula_latex(latex, 1, &FormulaOptions::default())
+            .unwrap()
+            .symbols
+            .into_iter()
+            .map(|s| s.label)
+            .collect()
+    };
+    for mark in [
+        "\\vec",
+        "\\overrightarrow",
+        "\\wedge",
+        "\\perp",
+        "\\lVert",
+        "\\ast",
+        ";",
+        ":",
+    ] {
+        assert!(formula_forms().any(|l| l == mark), "{mark}");
+        assert!(!formula_labels().any(|l| l == mark), "{mark} is not in v1");
+        assert_eq!(formula_truth(mark), mark);
+    }
+    assert_eq!(
+        labels("\\left\\Vert\\vec{u}\\right\\Vert"),
+        ["\\lVert", "\\vec", "u", "\\rVert"]
+    );
+    assert_eq!(labels("\\|x\\|"), ["\\lVert", "x", "\\rVert"]);
+    assert_eq!(
+        labels("\\vec{i}+\\vec{j}"),
+        ["\\vec", "\\imath", "+", "\\vec", "\\jmath"]
+    );
+    // A colon is not a division sign, an asterisk not a times sign.
+    assert_eq!(labels("a:b"), ["a", ":", "b"]);
+    assert_eq!(labels("2*3"), ["2", "\\ast", "3"]);
+    assert_eq!(labels("[0;1]"), ["[", "0", ";", "1", "]"]);
+    assert_eq!(labels("(x\\,;y)"), ["(", "x", ";", "y", ")"]);
+    assert_eq!(labels("\\mathrm{abs}(x)"), ["|", "x", "|"]);
+    assert!(layout_formula_latex("\\mathrm{abs}x", 1, &FormulaOptions::default()).is_err());
+    assert_eq!(
+        formula_latex(&parse_formula_latex("\\vec{e}_x").unwrap()),
+        "\\vec { e } _ { x }"
+    );
+}

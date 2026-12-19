@@ -38,6 +38,17 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
             ],
         ),
         "\\cdot" => (4., &["2 5 2 5.8"]),
+        // A ratio or set-builder colon: two dots, not a division sign.
+        ":" => (4., &["2 3 2 3.8;2 9 2 9.8"]),
+        // The asterisk ∗, three bars across, not a times sign.
+        "\\ast" => (8., &["4 1.5 4 8.5;1 3.2 7 6.8;7 3.2 1 6.8"]),
+        // ∧ in one stroke, up and down.
+        "\\wedge" => (9., &["0 9 4.5 0 9 9"]),
+        // ⊥: the upright, then the base.
+        "\\perp" => (10., &["5 -2 5 10;0 10 10 10"]),
+        // The dotless ı and ȷ, for unit vectors under an arrow.
+        "\\imath" => (5., &["2 0 c 2 4 1 10 3 10 q 4.5 10 5 8"]),
+        "\\jmath" => (6., &["4 0 c 4 6 4 12 3 14 q 1 16 0 13"]),
         // The composition ring: a small circle on the maths axis,
         // anticlockwise from its top.
         "\\circ" => (7., &["3.5 3 c 1.3 3 1.3 7 3.5 7 c 5.7 7 5.7 3 3.5 3"]),
@@ -201,7 +212,7 @@ pub(super) fn large(label: &str) -> Option<(f64, &'static [Path])> {
 pub(super) fn cursive(label: &str) -> Option<&str> {
     match label {
         "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\lim" => Some(&label[1..]),
-        "/" | "!" | "," | "." => Some(label),
+        "/" | "!" | "," | "." | ";" => Some(label),
         _ if label.len() == 1 && label.as_bytes()[0].is_ascii_alphanumeric() => Some(label),
         _ => None,
     }

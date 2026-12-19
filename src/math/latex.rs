@@ -8,7 +8,7 @@
 //! is always written with one form per symbol. Spacing commands, `\left`,
 //! `\right` and font commands are dropped: the layout spaces symbols itself.
 
-use super::{formula_forms, formula_labels, formula_truth, FormulaNode};
+use super::{formula_forms, formula_labels, formula_truth, is_accent, FormulaNode};
 
 /// Why a LaTeX source could not become a layout tree. `at` is a byte offset
 /// in the source.
@@ -141,12 +141,14 @@ fn label(token: &Token) -> Option<String> {
                 '±' => "\\pm".to_string(),
                 '→' => "\\to".to_string(),
                 '∞' => "\\infty".to_string(),
-                '*' => "\\times".to_string(),
-                ':' => "\\div".to_string(),
+                '*' | '∗' => "\\ast".to_string(),
+                '∧' => "\\wedge".to_string(),
+                '⊥' => "\\perp".to_string(),
+                '‖' => return Some("\\Vert".into()),
                 '′' => "'".to_string(),
                 c => c.to_string(),
             };
-            return formula_labels().any(|l| l == text).then_some(text);
+            return formula_forms().any(|l| l == text).then_some(text);
         }
         Token::Command(name) => name.as_str(),
         _ => return None,
@@ -167,7 +169,11 @@ fn label(token: &Token) -> Option<String> {
         "rbrack" => return Some("]".into()),
         "prime" => return Some("'".into()),
         "cdotp" | "centerdot" => "cdot",
-        "ast" | "star" => "times",
+        "ast" | "star" => "ast",
+        "colon" => return Some(":".into()),
+        "land" => "wedge",
+        // `\|` and `\Vert`: a norm bar, opening or closing by its place.
+        "|" | "Vert" => return Some("\\Vert".into()),
         "exponentialE" => return Some("e".into()),
         "imaginaryI" => return Some("i".into()),
         "differentialD" => return Some("d".into()),
@@ -214,7 +220,11 @@ impl Parser {
                 Some(Token::Sup | Token::Sub) => {
                     // Scripts on the last symbol of the row, as in `{x}^2`.
                     let at = self.offset();
-                    let Some(FormulaNode::Symbol { .. } | FormulaNode::Root { .. }) = row.last()
+                    let Some(
+                        FormulaNode::Symbol { .. }
+                        | FormulaNode::Root { .. }
+                        | FormulaNode::Accent { .. },
+                    ) = row.last()
                     else {
                         return Err(LatexError::Syntax { at });
                     };
@@ -235,6 +245,11 @@ impl Parser {
                 }
             }
         }
+        pair_norms(&mut row);
+        absolute_values(&mut row).map_err(|()| LatexError::Unsupported {
+            at: self.offset(),
+            token: "\\mathrm{abs}".into(),
+        })?;
         Ok(row)
     }
 
@@ -244,10 +259,18 @@ impl Parser {
             self.at += 1;
             let script = self.argument(depth + 1)?;
             let slot = match (&mut *node, kind) {
-                (FormulaNode::Symbol { sup, .. } | FormulaNode::Root { sup, .. }, Token::Sup) => {
-                    sup
-                }
-                (FormulaNode::Symbol { sub, .. } | FormulaNode::Root { sub, .. }, _) => sub,
+                (
+                    FormulaNode::Symbol { sup, .. }
+                    | FormulaNode::Root { sup, .. }
+                    | FormulaNode::Accent { sup, .. },
+                    Token::Sup,
+                ) => sup,
+                (
+                    FormulaNode::Symbol { sub, .. }
+                    | FormulaNode::Root { sub, .. }
+                    | FormulaNode::Accent { sub, .. },
+                    _,
+                ) => sub,
                 _ => return Err(LatexError::Syntax { at }),
             };
             if slot.is_some() {
@@ -329,12 +352,40 @@ impl Parser {
                     })
                     .collect();
                 if let Some(word) = word.filter(|w| w.len() > 1) {
+                    // `\mathrm{abs}(x)` is |x|: the row rewrites it.
+                    if word == "abs" {
+                        return Ok(vec![FormulaNode::symbol(ABS)]);
+                    }
                     let text = format!("\\{word}");
                     if formula_labels().any(|l| l == text) {
                         return Ok(vec![FormulaNode::symbol(&text)]);
                     }
                 }
                 Ok(row)
+            }
+            Token::Command(name) if is_accent(&format!("\\{name}")) => {
+                let mut body = self.argument(depth + 1)?;
+                // `\vec{i}` and `\vec{j}`: the dotless letters under the arrow.
+                if name == "vec" {
+                    if let [FormulaNode::Symbol {
+                        label,
+                        sub: None,
+                        sup: None,
+                    }] = body.as_mut_slice()
+                    {
+                        match label.as_str() {
+                            "i" => *label = "\\imath".into(),
+                            "j" => *label = "\\jmath".into(),
+                            _ => {}
+                        }
+                    }
+                }
+                Ok(vec![FormulaNode::Accent {
+                    label: format!("\\{name}"),
+                    body,
+                    sub: None,
+                    sup: None,
+                }])
             }
             Token::Command(name)
                 if matches!(name.as_str(), "frac" | "dfrac" | "tfrac" | "cfrac") =>
@@ -377,6 +428,55 @@ impl Parser {
             },
         }
     }
+}
+
+/// The marker `\mathrm{abs}` leaves for `absolute_values`.
+const ABS: &str = "\\mathrm{abs}";
+
+/// `\|` and `\Vert` bars of a row, as norm bars: the first opens, the next
+/// closes, and so on.
+fn pair_norms(row: &mut [FormulaNode]) {
+    let mut open = false;
+    for node in row {
+        if let FormulaNode::Symbol { label, .. } = node {
+            if label == "\\Vert" {
+                *label = if open { "\\rVert" } else { "\\lVert" }.into();
+                open = !open;
+            }
+        }
+    }
+}
+
+/// `\mathrm{abs}(x)` as |x|: the parentheses that follow become bars.
+/// Without them there is nothing to write.
+fn absolute_values(row: &mut Vec<FormulaNode>) -> Result<(), ()> {
+    let is = |node: &FormulaNode, text: &str| matches!(node, FormulaNode::Symbol { label, sub: None, sup: None } if label == text);
+    while let Some(at) = row.iter().position(|n| is(n, ABS)) {
+        if !row.get(at + 1).is_some_and(|n| is(n, "(")) {
+            return Err(());
+        }
+        let mut depth = 0;
+        let mut close = None;
+        for (i, node) in row.iter().enumerate().skip(at + 1) {
+            if is(node, "(") {
+                depth += 1;
+            } else if is(node, ")") {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(i);
+                    break;
+                }
+            }
+        }
+        let close = close.ok_or(())?;
+        for i in [at + 1, close] {
+            if let FormulaNode::Symbol { label, .. } = &mut row[i] {
+                *label = "|".into();
+            }
+        }
+        row.remove(at);
+    }
+    Ok(())
 }
 
 /// Read LaTeX as a formula layout tree in the maths vocabulary v1.
@@ -458,6 +558,16 @@ fn write_row(row: &[FormulaNode], out: &mut Vec<String>) {
                     out.push("]".into());
                 }
                 write_group(radicand, out);
+                write_scripts(sub, sup, out);
+            }
+            FormulaNode::Accent {
+                label,
+                body,
+                sub,
+                sup,
+            } => {
+                out.push(label.clone());
+                write_group(body, out);
                 write_scripts(sub, sup, out);
             }
         }
