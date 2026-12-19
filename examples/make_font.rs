@@ -21,6 +21,12 @@ fn main() -> Result<(), String> {
             )),
         }
     }
+    // Reproducible builds: SOURCE_DATE_EPOCH sets the head dates unless
+    // --created or --modified is given.
+    if let Ok(epoch) = std::env::var("SOURCE_DATE_EPOCH") {
+        p.set("created", &epoch)
+            .map_err(|e| format!("SOURCE_DATE_EPOCH: {e}"))?
+    }
     for (key, value) in settings {
         p.set(&key, &value).map_err(|e| format!("{key}: {e}"))?
     }

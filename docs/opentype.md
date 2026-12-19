@@ -60,6 +60,58 @@ assert_eq!(run.points.iter().filter(|p| p.pen_down == 0).count(), 3);
 
 Reuse the parsed font between runs. Cluster and letter indices count Unicode scalars. Positions in `glyphs` use font units. Pen coordinates use em units with positive y down. Changing speed, crossbar direction or mark timing leaves the glyph plan unchanged.
 
+## Author and version metadata
+
+Generated fonts identify their author in the OpenType `name`, `head` and `OS/2` tables. By default these records are fixed, so the same settings give the same bytes. `FontParams::metadata` (a `FontMetadata`) sets them for a derived font. Every field is optional. Leaving all of them empty reproduces the historical output byte for byte.
+
+| Field and query key | Table and record | Rules |
+| --- | --- | --- |
+| `copyright` | name ID 0 | 1–512 printable characters on one line. Appended to the base notice by default |
+| `copyright_mode` | name ID 0 | `append` (default) or `replace` |
+| `manufacturer` | name ID 8 | 1–128 printable characters |
+| `designer` | name ID 9 | 1–128 printable characters |
+| `description` | name ID 10 | 1–2,048 characters. Line breaks and tabs allowed |
+| `vendor_url`, `designer_url` | name IDs 11 and 12 | `https://` or `http://`, no spaces, up to 512 characters |
+| `license`, `license_url` | name IDs 13 and 14 | Overrides. Only with `copyright_mode=replace` |
+| `vendor_id` | OS/2 `achVendID`, name ID 3 | 1–4 ASCII letters or digits, padded with spaces. Default `INKC` |
+| `version` | `head.fontRevision`, name IDs 3 and 5 | `major.minor` digits such as `1.002`, below 32768. Default `1.000` |
+| `version_label` | name ID 5 | Text after `Version 1.002; ` |
+| `unique_id` | name ID 3 | Prefix before `;<PostScript name>`. Default `<version>;<vendor_id>` |
+| `created`, `modified` | `head` | Unix seconds, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ` in UTC, years 1904–9999. `modified` defaults to `created`. Default 2024-05-31T11:33:20Z |
+
+The family, style, full and PostScript names (IDs 1, 2, 4 and 6) still come from `family` and `style`. The PostScript name keeps its rule: ASCII letters and digits of the full name, at most 63, otherwise `InkCommonsRegular`. All records use the Windows Unicode BMP encoding, US English.
+
+```rust
+use inkcommons_cursive::font::{build, parse_date, FontMetadata, FontParams};
+
+let mut params = FontParams::preset("ecole").unwrap();
+params.family = "Ada Notes".into();
+params.metadata = FontMetadata {
+    designer: Some("Ada Example".into()),
+    copyright: Some("Copyright (c) 2027 Ada Example".into()),
+    vendor_id: Some("ADAX".into()),
+    version: Some("1.002".into()),
+    created: Some(parse_date("2027-01-02").unwrap()),
+    ..Default::default()
+};
+let bytes = build(&params).unwrap();
+```
+
+The same keys work in every entry point:
+
+- **Settings query:** `v=1&preset=ecole&designer=Ada+Example&vendor_id=ADAX`. `to_query` writes only the keys that differ from the default, so existing links are unchanged. An empty value clears a field.
+- **Command line:** `make_font --preset ecole --designer "Ada Example" --version 1.002 --created 2027-01-02`. When `SOURCE_DATE_EPOCH` is set, it supplies `created` unless a flag overrides it.
+- **Python:** `build_font("ecole", family="Ada Notes", metadata={"designer": "Ada Example"})` with a library built with `--features font`. It calls the C functions `inkcommons_font_build_v1` and `inkcommons_font_take_v1`.
+- **WebAssembly:** the font generator page passes the same query to `FontParams::from_query`.
+
+### Copyright notice
+
+The outlines come from the InkCommons engine. The base notice, `Copyright (c) 2026 Sébastien Celles`, therefore stays in name ID 0 by default and the provided notice follows it: `Copyright (c) 2026 Sébastien Celles; Copyright (c) 2027 Ada Example`. A font made with this engine is a Modified Version under the [SIL Open Font License 1.1](../src/font/OFL.txt). Section 2 requires each copy to keep the copyright notice and the license. Section 5 requires derived fonts to remain under the OFL. The licence records therefore stay unless the notice is replaced.
+
+`copyright_mode=replace` writes only the provided notice and allows `license` and `license_url`. Use it only as the copyright holder of the base design, or for a font built entirely from your own outlines. Do not use it to remove the notice from a derived font. The engine cannot check who is building the font. This is a policy for the caller.
+
+Choose a `vendor_id` registered to you, or leave the default. Vendor IDs are listed in a public registry kept by the OpenType specification maintainers.
+
 ## Scope of ICgs versions 1 and 2
 
 This is a local [custom OpenType table](https://learn.microsoft.com/en-us/typography/opentype/spec/otff#font-tables). The tag and layout are experimental. A conventional font alone cannot tell us when its designer would lift a pen. Even [animated SVG glyphs](https://learn.microsoft.com/en-us/typography/opentype/spec/svg) need an explicit mapping to recover letter-level movement from an animation.

@@ -1,3 +1,4 @@
+use super::metadata::{format_date, parse_date, CopyrightMode, FontMetadata};
 use crate::{
     CursiveOptions, EForm, FrenchHand, LeadIn, PressureContrast, RForm, SForm, SchoolFeatures,
     SchoolProportions, ZForm,
@@ -59,6 +60,8 @@ pub struct FontParams {
     pub gestures: bool,
     pub family: String,
     pub style: String,
+    /// Optional author, vendor, version, licence and date records.
+    pub metadata: FontMetadata,
 }
 
 impl Default for FontParams {
@@ -125,6 +128,7 @@ impl FontParams {
             gestures: false,
             family: format!("Ink {title}"),
             style: "Regular".into(),
+            metadata: FontMetadata::default(),
         })
     }
 
@@ -151,11 +155,14 @@ impl FontParams {
                 return Err("Use 1–48 printable characters for each name");
             }
         }
-        Ok(())
+        self.metadata.validate()
     }
 
     /// Apply one decoded option, also used by the command line.
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), &'static str> {
+        if let Some(field) = self.metadata.field(key) {
+            return field.read(value);
+        }
         let mut found = false;
         self.fields(|k, field| {
             if key == k {
@@ -197,16 +204,19 @@ impl FontParams {
         self.clone()
             .fields(|key, field| {
                 write!(query, "&{key}=").unwrap();
-                for byte in field.show().bytes() {
-                    if byte.is_ascii_alphanumeric() || b"-._".contains(&byte) {
-                        query.push(byte as char)
-                    } else {
-                        write!(query, "%{byte:02X}").unwrap()
-                    }
-                }
+                encode(&mut query, &field.show());
                 Ok(())
             })
             .unwrap();
+        // Metadata keys appear only when set, so default links stay unchanged.
+        let (mut meta, mut base) = (self.metadata.clone(), FontMetadata::default());
+        for key in METADATA_KEYS {
+            let value = meta.field(key).unwrap().show();
+            if value != base.field(key).unwrap().show() {
+                write!(query, "&{key}=").unwrap();
+                encode(&mut query, &value);
+            }
+        }
         query
     }
 
@@ -247,6 +257,59 @@ impl FontParams {
         fields!(dims: upper_height, lower_depth, t_height, d_height);
         school.proportions = ruling.then_some(dims);
         Ok(())
+    }
+}
+
+/// Optional metadata keys, in URL order. Empty values clear a field.
+pub const METADATA_KEYS: &[&str] = &[
+    "copyright",
+    "copyright_mode",
+    "designer",
+    "designer_url",
+    "manufacturer",
+    "vendor_url",
+    "vendor_id",
+    "version",
+    "version_label",
+    "description",
+    "license",
+    "license_url",
+    "unique_id",
+    "created",
+    "modified",
+];
+
+impl FontMetadata {
+    fn field(&mut self, key: &str) -> Option<&mut dyn Field> {
+        Some(match key {
+            "copyright" => &mut self.copyright,
+            "copyright_mode" => &mut self.copyright_mode,
+            "designer" => &mut self.designer,
+            "designer_url" => &mut self.designer_url,
+            "manufacturer" => &mut self.manufacturer,
+            "vendor_url" => &mut self.vendor_url,
+            "vendor_id" => &mut self.vendor_id,
+            "version" => &mut self.version,
+            "version_label" => &mut self.version_label,
+            "description" => &mut self.description,
+            "license" => &mut self.license,
+            "license_url" => &mut self.license_url,
+            "unique_id" => &mut self.unique_id,
+            "created" => &mut self.created,
+            "modified" => &mut self.modified,
+            _ => return None,
+        })
+    }
+}
+
+fn encode(query: &mut String, value: &str) {
+    use std::fmt::Write;
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._".contains(&byte) {
+            query.push(byte as char)
+        } else {
+            write!(query, "%{byte:02X}").unwrap()
+        }
     }
 }
 
@@ -291,6 +354,28 @@ impl Field for FrenchHand {
         self.name().into()
     }
 }
+impl Field for Option<String> {
+    fn read(&mut self, s: &str) -> Result<(), &'static str> {
+        *self = (!s.is_empty()).then(|| s.to_owned());
+        Ok(())
+    }
+    fn show(&self) -> String {
+        self.clone().unwrap_or_default()
+    }
+}
+impl Field for Option<i64> {
+    fn read(&mut self, s: &str) -> Result<(), &'static str> {
+        *self = if s.is_empty() {
+            None
+        } else {
+            Some(parse_date(s)?)
+        };
+        Ok(())
+    }
+    fn show(&self) -> String {
+        self.map(format_date).unwrap_or_default()
+    }
+}
 struct Letters<'a>(&'a mut &'static str);
 impl Field for Letters<'_> {
     fn read(&mut self, s: &str) -> Result<(), &'static str> {
@@ -316,6 +401,7 @@ choices!(EForm: Looped=>"looped",Broken=>"broken");
 choices!(RForm: Cursive=>"cursive",Script=>"script");
 choices!(SForm: Closed=>"closed",DropFinalExit=>"drop",Open=>"open",Script=>"script");
 choices!(ZForm: Looped=>"looped",Script=>"script");
+choices!(CopyrightMode: Append=>"append",Replace=>"replace");
 choices!(PressureContrast: Monoline=>"monoline",Light=>"light",Pointed=>"pointed");
 
 #[test]
