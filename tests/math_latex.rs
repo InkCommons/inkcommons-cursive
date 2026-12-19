@@ -128,3 +128,99 @@ fn latex_layout_is_the_tree_layout_and_deterministic() {
         );
     }
 }
+
+/// While a formula is being typed, an empty group is an empty box: the rest
+/// is written, nothing is drawn in the box, and it is never an error.
+#[test]
+fn empty_groups_are_empty_boxes() {
+    let options = FormulaOptions::default();
+    let cases = [
+        (
+            "f\\left(x\\right)=\\frac{}{\\sin\\left(x\\right)-1}",
+            "f ( x ) = \\frac { } { \\sin ( x ) - 1 }",
+        ),
+        ("\\frac{\\placeholder{}}{\\placeholder{}}", "\\frac { } { }"),
+        ("\\frac{x+1}{}", "\\frac { x + 1 } { }"),
+        ("x^{}+1", "x ^ { } + 1"),
+        ("x_{\\placeholder[0]{}}", "x _ { }"),
+        ("\\sqrt{}", "\\sqrt { }"),
+        ("\\sqrt[]{x}", "\\sqrt { x }"),
+        ("\\int_{}^{}x\\,\\mathrm{d}x", "\\int _ { } ^ { } x d x"),
+        (
+            "\\int^{\\infty}_{0}\\!\\placeholder{}\\,\\mathrm{d}x",
+            "\\int _ { 0 } ^ { \\infty } d x",
+        ),
+        ("\\lim_{\\placeholder{}}x", "\\lim _ { } x"),
+        ("\\left(\\right)+1", "( ) + 1"),
+        ("\\exp\\left(\\placeholder{}\\right)", "\\exp ( )"),
+    ];
+    for (source, canonical) in cases {
+        let row = parse_formula_latex(source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert_eq!(formula_latex(&row), canonical, "{source}");
+        let gesture =
+            layout_formula_latex(source, 7, &options).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert!(!gesture.points.is_empty(), "{source}");
+        assert!(
+            gesture
+                .points
+                .iter()
+                .all(|p| p.x.is_finite() && p.y.is_finite()),
+            "{source}"
+        );
+    }
+    // Nothing at all to write is still an error.
+    assert_eq!(
+        parse_formula_latex("\\placeholder{}"),
+        Err(LatexError::Empty)
+    );
+}
+
+/// The bar of a fraction with an empty numerator spans the denominator, and
+/// the empty box takes room: the next symbol does not overlap the bar.
+#[test]
+fn an_empty_numerator_keeps_its_bar_over_the_denominator() {
+    let gesture =
+        layout_formula_latex("\\frac{}{\\sin(x)-1}+y", 7, &FormulaOptions::default()).unwrap();
+    let span = |label: &str| {
+        let ids: Vec<u32> = (0..gesture.symbols.len() as u32)
+            .filter(|&i| gesture.symbols[i as usize].label == label)
+            .collect();
+        let xs: Vec<f64> = gesture
+            .points
+            .iter()
+            .filter(|p| ids.contains(&p.letter))
+            .map(|p| p.x)
+            .collect();
+        (
+            xs.iter().cloned().fold(f64::MAX, f64::min),
+            xs.iter().cloned().fold(f64::MIN, f64::max),
+        )
+    };
+    let bar = {
+        let xs: Vec<f64> = gesture
+            .points
+            .iter()
+            .filter(|p| p.letter == 0)
+            .map(|p| p.x)
+            .collect();
+        (
+            xs.iter().cloned().fold(f64::MAX, f64::min),
+            xs.iter().cloned().fold(f64::MIN, f64::max),
+        )
+    };
+    assert_eq!(gesture.symbols[0].label, "-");
+    let sin = span("\\sin");
+    let one = span("1");
+    assert!(
+        bar.0 <= sin.0 + 0.05 && bar.1 >= one.1 - 0.05,
+        "bar {bar:?}, sin {sin:?}, 1 {one:?}"
+    );
+    assert!(span("y").0 > bar.1, "y after the fraction");
+    // No symbol is written above the bar: the numerator box is empty.
+    let above = gesture
+        .points
+        .iter()
+        .filter(|p| p.letter != 0 && p.y < -0.42 * 0.5 - 0.3)
+        .count();
+    assert_eq!(above, 0);
+}

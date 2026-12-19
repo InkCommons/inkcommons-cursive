@@ -64,6 +64,9 @@ const FRACTION_OVERHANG: f64 = 0.44;
 /// Largest random shift of a numerator or denominator off the centre of
 /// its bar, in x-heights.
 const FRACTION_JITTER: f64 = 0.05;
+/// Width of an empty box (an empty numerator, script or radicand, or a
+/// formula editor's placeholder), in x-heights.
+const BLANK_WIDTH: f64 = 0.8;
 /// Integral bounds, anchored on the ends of the sign's stroke: the lower
 /// bound sits under the foot, starting just right of the foot end, its top
 /// a little below the sign; the upper bound starts just right of the top
@@ -389,7 +392,9 @@ impl Numbering {
     }
 
     fn row(&mut self, nodes: &[FormulaNode], depth: usize) -> Result<Vec<Numbered>, FormulaError> {
-        if nodes.is_empty() {
+        // Only the formula itself must not be empty: an empty numerator,
+        // script, radicand or bound is an empty box, left blank.
+        if nodes.is_empty() && depth == 0 {
             return Err(FormulaError::EmptyRow);
         }
         if depth > MAX_DEPTH {
@@ -415,7 +420,9 @@ impl Numbering {
     ) -> Result<Option<Vec<Numbered>>, FormulaError> {
         let Some(row) = row else { return Ok(None) };
         let numbered = self.row(row, depth + 1)?;
-        self.link(parent, numbered[0].head(), relation);
+        if let Some(first) = numbered.first() {
+            self.link(parent, first.head(), relation);
+        }
         Ok(Some(numbered))
     }
 
@@ -531,10 +538,38 @@ impl Ink {
         self.bottom += dy;
     }
 
-    /// Append `other` after the strokes already written.
+    /// An empty box: no ink, the size of a small letter, so that an empty
+    /// numerator, script or radicand still takes room.
+    fn blank(scale: f64) -> Ink {
+        Ink {
+            items: Vec::new(),
+            x0: 0.,
+            x1: BLANK_WIDTH * H * scale,
+            top: -H * scale,
+            bottom: 0.,
+        }
+    }
+
+    /// Append `other` after the strokes already written. An empty box keeps
+    /// its room.
     fn append(&mut self, other: Ink) {
+        let boxes: Vec<(f64, f64, f64, f64)> = [&*self, &other]
+            .iter()
+            .filter(|ink| ink.items.is_empty() && ink.width() > 0.)
+            .map(|ink| (ink.x0, ink.x1, ink.top, ink.bottom))
+            .collect();
         self.items.extend(other.items);
-        self.measure();
+        if self.items.is_empty() {
+            (self.x0, self.x1, self.top, self.bottom) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        } else {
+            self.measure();
+        }
+        for (x0, x1, top, bottom) in boxes {
+            self.x0 = self.x0.min(x0);
+            self.x1 = self.x1.max(x1);
+            self.top = self.top.min(top);
+            self.bottom = self.bottom.max(bottom);
+        }
     }
 
     fn width(&self) -> f64 {
@@ -626,6 +661,9 @@ impl Layout<'_> {
     }
 
     fn row(&mut self, nodes: &[Numbered], scale: f64) -> Result<Ink, FormulaError> {
+        if nodes.is_empty() {
+            return Ok(Ink::blank(scale));
+        }
         // Lay out everything but delimiters first: they stretch to the rest.
         let mut parts: Vec<Option<Ink>> = Vec::with_capacity(nodes.len());
         for node in nodes {
@@ -922,6 +960,10 @@ impl Layout<'_> {
         let written = |x: f64, y: f64| x * pen.width - y * pen.slant;
         let bar_middle = written(width / 2., axis);
         let offset = |part: &Ink, dy: f64| {
+            if part.items.is_empty() {
+                // An empty box: its middle under the bar's.
+                return (bar_middle - written((part.x0 + part.x1) / 2., axis)) / pen.width;
+            }
             let (low, high) = part
                 .items
                 .iter()
