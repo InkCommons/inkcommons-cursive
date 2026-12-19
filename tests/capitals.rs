@@ -90,3 +90,59 @@ fn both_alphabets_cover_french_in_every_hand() {
         }
     }
 }
+
+/// Horizontal ink gap between two consecutive letters of a layout.
+fn gap(points: &[PenPoint], left: u32) -> f64 {
+    let xs = |k| points.iter().filter(move |p| p.letter == k).map(|p| p.x);
+    xs(left + 1).fold(f64::INFINITY, f64::min) - xs(left).fold(f64::NEG_INFINITY, f64::max)
+}
+
+// The 2013 school capitals do not join. Écriture B has no lead-in, so its
+// lowercase letters used to keep the room of an absent attack stroke after a
+// capital. The first lowercase letter now starts one lift gap after the
+// capital's ink, like any letter after a lift, and never further.
+#[test]
+fn lowercase_starts_one_lift_after_a_detached_capital() {
+    const LIFT: f64 = 0.12;
+    for hand in FrenchHand::ALL {
+        let pen = hand.pen();
+        for mode in [Never, Always] {
+            let style = FrenchStyle {
+                ornate_capitals: mode,
+                ..Default::default()
+            };
+            let layout = |s: &str| layout_french_hand(s, 7, &pen, &style, hand).unwrap();
+            for capital in "ABCDEFGHIJKLMNOPQRSTUVWXYZÉÀÇŒ".chars() {
+                for lower in "aeilmorsté".chars() {
+                    let word = format!("{capital}{lower}");
+                    let points = layout(&word);
+                    // A joined letter starts with the pen still down.
+                    let joined = points.iter().find(|p| p.letter == 1).unwrap().pen_down != 0;
+                    let g = gap(&points, 0) / pen.width;
+                    assert!(
+                        joined || g < LIFT + 0.005,
+                        "{hand:?} {mode:?} {word}: {g:.3}"
+                    );
+                    if hand == FrenchHand::Eduscol2013B {
+                        assert!((g - LIFT).abs() < 0.02, "{mode:?} {word}: {g:.3}");
+                    }
+                }
+            }
+        }
+    }
+    // Compare with the spacing between lowercase letters of the same hand
+    // after a lift, since Écriture B never joins after j.
+    let hand = FrenchHand::Eduscol2013B;
+    let layout =
+        |s: &str| layout_french_hand(s, 7, &hand.pen(), &Default::default(), hand).unwrap();
+    for lower in "aeilmorsté".chars() {
+        let after_capital = gap(&layout(&format!("P{lower}")), 0);
+        let after_lift = gap(&layout(&format!("j{lower}")), 0);
+        assert!(
+            after_capital <= after_lift + 0.02,
+            "{lower}: {after_capital:.3} > {after_lift:.3}"
+        );
+        // The ink of the capital and the letter never touch.
+        assert!(after_capital > 0.05, "{lower}: {after_capital:.3}");
+    }
+}
