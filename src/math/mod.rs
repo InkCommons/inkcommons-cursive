@@ -82,9 +82,13 @@ const INTEGRAL_LEAN: f64 = 0.2126;
 const ROOT_CLEAR: f64 = 0.3;
 /// Space between a differential d and its variable (d x), in x-heights.
 const DIFFERENTIAL_GAP: f64 = 0.23;
+/// A thin space before a differential d, on top of the gap between symbols,
+/// in x-heights: `\\,` written or not. `\\!` never brings ink closer
+/// than the gap.
+const DIFFERENTIAL_SPACE: f64 = 0.35;
 /// Height of the integral sign in glyph scale and of its centre above the
 /// baseline, in x-heights.
-const INTEGRAL_HEIGHT: f64 = 2.64;
+const INTEGRAL_HEIGHT: f64 = 2.53;
 const INTEGRAL_AXIS: f64 = 0.93;
 /// Delimiters: default top and bottom, and the room around their content,
 /// in x-heights.
@@ -273,6 +277,46 @@ pub fn formula_labels() -> impl Iterator<Item = &'static str> {
         .chain(DELIMITERS)
 }
 
+/// Forms the layout also writes beyond the vocabulary v1: the variant
+/// Greek letters, each with its own handwritten shape, and the Greek letters
+/// of the vocabulary v2 draft. A variant's symbol keeps the label of its
+/// letter in v1 (`formula_truth`), so `\\varphi` is written φ and labelled
+/// `\\phi`, the same class as the closed ϕ of `\\phi`.
+const FORMS: [&str; 12] = [
+    "\\varepsilon",
+    "\\vartheta",
+    "\\varphi",
+    "\\varpi",
+    "\\varrho",
+    "\\varsigma",
+    "\\psi",
+    "\\Gamma",
+    "\\Theta",
+    "\\Lambda",
+    "\\Phi",
+    "\\Psi",
+];
+
+/// Every label the layout accepts in a tree: `formula_labels` and the
+/// variant forms and extra Greek letters it can draw.
+pub fn formula_forms() -> impl Iterator<Item = &'static str> {
+    formula_labels().chain(FORMS)
+}
+
+/// The label a symbol drawn as `form` gets in the output: the vocabulary v1
+/// letter for a variant form (`\\varphi` → `\\phi`), else `form` itself.
+pub fn formula_truth(form: &str) -> &str {
+    match form {
+        "\\varepsilon" => "\\epsilon",
+        "\\vartheta" => "\\theta",
+        "\\varphi" => "\\phi",
+        "\\varpi" => "\\pi",
+        "\\varrho" => "\\rho",
+        "\\varsigma" => "\\sigma",
+        other => other,
+    }
+}
+
 /// Write a formula by hand. The same tree, seed and options give the same
 /// gesture.
 pub fn layout_formula(
@@ -291,6 +335,7 @@ pub fn layout_formula(
         random: seed ^ 0x9e37_79b9_7f4a_7c15,
         habits: HashMap::new(),
         symbols: numbering.symbols,
+        forms: numbering.forms,
     };
     let mut formula = layout.row(&tree, 1.)?;
     formula.translate(-formula.x0, 0.);
@@ -360,6 +405,8 @@ impl Numbered {
 #[derive(Default)]
 struct Numbering {
     symbols: Vec<FormulaSymbol>,
+    /// The form drawn for each symbol, `\\varphi` for a `\\phi` written φ.
+    forms: Vec<String>,
     edges: Vec<FormulaEdge>,
 }
 
@@ -377,9 +424,10 @@ impl Numbering {
             return Err(FormulaError::TooLarge);
         }
         self.symbols.push(FormulaSymbol {
-            label: label.to_string(),
+            label: formula_truth(label).to_string(),
             variant: 0,
         });
+        self.forms.push(label.to_string());
         Ok(self.symbols.len() as u32 - 1)
     }
 
@@ -430,7 +478,7 @@ impl Numbering {
         use FormulaRelation::*;
         Ok(match node {
             FormulaNode::Symbol { label, sub, sup } => {
-                if label == "\\sqrt" || !formula_labels().any(|l| l == label) {
+                if label == "\\sqrt" || !formula_forms().any(|l| l == label) {
                     return Err(FormulaError::UnsupportedSymbol(label.clone()));
                 }
                 let index = self.push(label)?;
@@ -575,6 +623,19 @@ impl Ink {
     fn width(&self) -> f64 {
         self.x1 - self.x0
     }
+
+    /// Left and right edges once written with a pen that shears by `lean`
+    /// (slant over width), at the baseline's scale: ink high up moves right.
+    fn written(&self, lean: f64) -> (f64, f64) {
+        if self.items.is_empty() {
+            return (self.x0 - self.bottom * lean, self.x1 - self.top * lean);
+        }
+        self.items
+            .iter()
+            .flat_map(|item| &item.points)
+            .map(|&(x, y)| x - y * lean)
+            .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)))
+    }
 }
 
 /// A straight stroke sampled at the output step.
@@ -615,6 +676,7 @@ struct Layout<'a> {
     /// The variant a writer keeps for each label within one formula.
     habits: HashMap<String, usize>,
     symbols: Vec<FormulaSymbol>,
+    forms: Vec<String>,
 }
 
 impl Layout<'_> {
@@ -637,16 +699,27 @@ impl Layout<'_> {
         if let Some(&variant) = self.habits.get(key) {
             return variant;
         }
-        let variant = self.choose(count);
+        let variant = self.choose(count, default_share(key));
         self.habits.insert(key.to_string(), variant);
         variant
     }
 
-    fn choose(&mut self, count: usize) -> usize {
-        let draw = self.noise();
-        match self.options.ductus {
-            Ductus::Default => 0,
-            Ductus::Seeded => (((draw + 1.) / 2. * count as f64) as usize).min(count - 1),
+    /// A variant out of `count`: the first, or from the seed. With `first`,
+    /// the seed picks the first variant with that probability and the others
+    /// evenly; without it, all evenly.
+    fn choose(&mut self, count: usize, first: Option<f64>) -> usize {
+        let draw = (self.noise() + 1.) / 2.;
+        match (self.options.ductus, first) {
+            (Ductus::Default, _) => 0,
+            (Ductus::Seeded, Some(first)) if count > 1 => {
+                if draw < first {
+                    0
+                } else {
+                    1 + (((draw - first) / (1. - first) * (count - 1) as f64) as usize)
+                        .min(count - 2)
+                }
+            }
+            (Ductus::Seeded, _) => ((draw * count as f64) as usize).min(count - 1),
         }
     }
 
@@ -733,6 +806,8 @@ impl Layout<'_> {
             };
             let mut gap = if i > 0 && differential[i - 1] {
                 DIFFERENTIAL_GAP * H * scale
+            } else if differential[i] {
+                (GAP + DIFFERENTIAL_SPACE + previous_wide) * H * scale
             } else {
                 (GAP + wide.max(previous_wide) + inside) * H * scale
             };
@@ -744,7 +819,12 @@ impl Layout<'_> {
                     row = Some(ink);
                 }
                 Some(row) => {
-                    ink.translate(row.x1 + gap - ink.x0, baseline);
+                    // Gaps are between written edges: with a slanted pen, a
+                    // bound or an exponent high on the left must not reach
+                    // over what follows.
+                    let lean = self.options.pen.slant / self.options.pen.width;
+                    let (left, right) = (ink.written(lean).0, row.written(lean).1);
+                    ink.translate(right + gap - left, baseline);
                     row.append(ink);
                 }
             }
@@ -780,7 +860,8 @@ impl Layout<'_> {
 
     /// The ink of one fixed-size symbol at `scale`.
     fn glyph(&mut self, index: u32, scale: f64) -> Result<Ink, FormulaError> {
-        let label = self.label(index);
+        // The drawn form: `\\varphi` for a φ labelled `\\phi`.
+        let label = self.forms[index as usize].clone();
         let size = scale * (1. + self.jitter(0.05));
         let fixed = glyphs::fixed(&label).map(|(_, v)| v).unwrap_or(&[]);
         let cursive = glyphs::cursive(&label);
@@ -810,7 +891,17 @@ impl Layout<'_> {
             let variant = self.habit(&label, count);
             self.symbols[index as usize].variant = variant as u8;
             match fixed.get(variant) {
-                Some(path) => grid_strokes(path, |x, y| (x * K * size, (y - 10.) * K * size)),
+                Some(path) => {
+                    let mut strokes =
+                        grid_strokes(path, |x, y| (x * K * size, (y - 10.) * K * size));
+                    // Greek capitals and digits as tall as the Latin ones.
+                    let capital = label.starts_with('\\')
+                        && label[1..].starts_with(|c: char| c.is_ascii_uppercase());
+                    if capital || (label.len() == 1 && label.as_bytes()[0].is_ascii_digit()) {
+                        capital_height(&mut strokes, CAPITAL * size);
+                    }
+                    strokes
+                }
                 None => {
                     let mut strokes = self.cursive(cursive.expect("counted"), size)?;
                     if label.len() == 1 && label.as_bytes()[0].is_ascii_uppercase() {
@@ -1055,6 +1146,16 @@ fn grid_strokes(path: glyphs::Path, map: impl Fn(f64, f64) -> (f64, f64)) -> Vec
             out
         })
         .collect()
+}
+
+/// The share of the first, teaching variant when the seed chooses, for the
+/// symbols whose usual form is clearly the more common: σ is mostly written
+/// clockwise from the top of its bowl.
+fn default_share(form: &str) -> Option<f64> {
+    match form {
+        "\\sigma" => Some(0.75),
+        _ => None,
+    }
 }
 
 /// Extra room on each side of a symbol, in x-heights. Relations get a thick

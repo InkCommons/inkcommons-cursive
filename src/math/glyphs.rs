@@ -68,9 +68,26 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
         "\\alpha" => (11., &["10 0 c 7 11 0 13 1 5 c 2 -3 7 0 8 5 q 9 10 11 9"]),
         "\\beta" => (9., &["1 15 q 0 4 1 0 c 2 -9 12 -4 5 1 c 14 0 9 14 2 8"]),
         "\\gamma" => (10., &["0 1 c 3 -2 6 9 5 14 c 4 19 2 11 10 0"]),
-        "\\delta" => (9., &["8 -4 c -3 -7 6 0 8 3 c 11 11 0 13 1 5 q 1 -1 7 1"]),
-        "\\epsilon" => (8., &["8 1 c 1 -3 -2 5 5 4 c -3 4 0 13 8 8"]),
+        // δ from the hook down into the bowl; or the bowl first,
+        // anticlockwise from its top right, then up the neck to the hook.
+        "\\delta" => (
+            9.,
+            &[
+                "8 -4 c -3 -7 6 0 8 3 c 11 11 0 13 1 5 q 1 -1 7 1",
+                "7 3 c 1 1 0 10 4 10 c 9 10 10 4 7 3 c 3 1 2 -4 4 -5 q 6 -6 9 -4",
+            ],
+        ),
+        // The lunate ϵ: an open bowl and its middle bar. The ε of
+        // `\\varepsilon` is two bowls in one stroke.
+        "\\epsilon" => (8., &["8 1 c 0 -1 0 11 8 9;1 5 6 5"]),
+        "\\varepsilon" => (8., &["8 1 c 1 -3 -2 5 5 4 c -3 4 0 13 8 8"]),
         "\\theta" => (9., &["5 -5 c 0 -5 -1 10 4 10 c 10 10 11 -5 5 -5;1 3 9 3"]),
+        // The cursive ϑ: a round foot, then a loop high on the right and a
+        // tail.
+        "\\vartheta" => (
+            11.,
+            &["0 2 c 0 7 1 10 4 10 c 8 10 9 1 8 -4 c 7 -9 2 -8 3 -3 c 4 1 8 2 11 1"],
+        ),
         "\\lambda" => (10., &["0 -4 q 3 -6 5 2 9 10;5 2 0 10"]),
         "\\mu" => (11., &["1 0 1 15 1 5 q 1 16 8 5 9 0 q 8 12 11 9"]),
         "\\pi" => (
@@ -80,12 +97,62 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
                 "3 0 q 3 7 1 10;8 0 q 6 12 11 9;0 1 q 1 0 11 0",
             ],
         ),
-        "\\rho" => (9., &["1 15 1 5 c 1 -2 9 -2 9 4 q 9 13 1 8"]),
-        "\\sigma" => (11., &["11 0 5 0 c -1 0 -1 10 5 10 c 10 10 11 2 5 0"]),
+        // ρ from the foot of the stem, the bowl clockwise; or the bowl first,
+        // anticlockwise from where it meets the stem, then the stem down.
+        "\\rho" => (
+            9.,
+            &[
+                "1 15 1 5 c 1 -2 9 -2 9 4 q 9 13 1 8",
+                "1 8 q 9 13 9 4 c 9 -2 1 -2 1 5 1 15",
+            ],
+        ),
+        // ϱ: the stem curls into a tail to the right.
+        "\\varrho" => (9., &["7 14 c 1 14 1 10 1 5 c 1 -2 9 -2 9 4 q 9 13 1 8"]),
+        // σ: the bowl clockwise from its top, then the bar to the right; or
+        // the bar first, right to left, and the bowl anticlockwise.
+        "\\sigma" => (
+            11.,
+            &[
+                "5 0 c 10 0 11 10 5 10 c -1 10 -1 0 5 0 11 0",
+                "11 0 5 0 c -1 0 -1 10 5 10 c 10 10 11 2 5 0",
+            ],
+        ),
+        // The final ς: an open bowl that ends in a hook below the line.
+        "\\varsigma" => (9., &["9 1 c 4 -1 0 1 0 5 c 0 9 7 8 7 11 q 7 14 3 14"]),
         "\\tau" => (9., &["0 1 q 2 0 9 0;4 0 q 2 12 8 9"]),
-        "\\phi" => (11., &["3 1 c -4 10 11 14 10 4 c 8 -5 5 0 5 15"]),
+        // The closed ϕ: the stem from above the x-height to below the line,
+        // then the bowl anticlockwise from its top. φ of `\\varphi` is an
+        // open loop in one stroke.
+        "\\phi" => (
+            10.,
+            &[
+                "5 -5 5 15;5 0 c -1 0 -1 10 5 10 c 11 10 11 0 5 0",
+                "5 0 c -1 0 -1 10 5 10 c 11 10 11 0 5 0;5 -5 5 15",
+            ],
+        ),
+        "\\varphi" => (11., &["3 1 c -4 10 11 14 10 4 c 8 -5 5 0 5 15"]),
+        "\\psi" => (10., &["0 0 q 0 9 5 9 q 10 9 10 0;5 -5 5 15"]),
         "\\omega" => (14., &["2 0 c -4 13 8 13 7 4 c 5 14 18 11 12 0"]),
+        // ϖ: an ω under a bar.
+        "\\varpi" => (
+            14.,
+            &["0 1 q 1 0 14 0;2 2 c -2 12 6 12 7 5 c 8 12 16 12 12 2"],
+        ),
         "\\Delta" => (13., &["0 10 6.5 -10 13 10 0 10"]),
+        "\\Gamma" => (11., &["2 -10 2 10;2 -10 11 -10", "2 10 2 -10 11 -10"]),
+        "\\Theta" => (
+            12.,
+            &["6 -10 c -1 -10 -1 10 6 10 c 13 10 13 -10 6 -10;2 0 10 0"],
+        ),
+        "\\Lambda" => (11., &["0 10 5.5 -10 11 10", "5.5 -10 0 10;5.5 -10 11 10"]),
+        "\\Phi" => (
+            12.,
+            &[
+                "6 -10 6 10;6 -6 c -1 -6 -1 6 6 6 c 13 6 13 -6 6 -6",
+                "6 -6 c -1 -6 -1 6 6 6 c 13 6 13 -6 6 -6;6 -10 6 10",
+            ],
+        ),
+        "\\Psi" => (12., &["0 -6 q 0 3 6 3 q 12 3 12 -6;6 -10 6 10"]),
         "\\Sigma" => (11., &["11 -10 0 -10 7 0 0 10 11 10"]),
         "\\Pi" => (
             12.,
