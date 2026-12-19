@@ -65,72 +65,6 @@ impl CapitalContext {
     }
 }
 
-/// Why a capital is written plain regardless of the ornate setting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PlainToken {
-    /// Two or more capitals without lowercase letters.
-    Acronym,
-    /// Next to digits or after a number: an identifier or a unit symbol.
-    Numeric,
-}
-
-/// Capitals that are always written plain, whatever the ornate setting.
-///
-/// Ornate capitals only begin ordinary words. A whitespace-separated token is
-/// written with plain capitals, detached from each other, when it is
-/// - an acronym: two or more capitals and no lowercase letter (LED, USB, DC);
-/// - an identifier: a capital and a digit (TP1, R1, D1, 5V, A4);
-/// - a unit with a degree sign (°C, 70°C);
-/// - a short unit after a number (5 V, 330 Ω, 20 mA, 10 kHz).
-///
-/// Capitals of tokens with a digit, a degree sign or after a number stand
-/// as tall as the digits beside them.
-///
-/// Returns one entry per `char` of `text`, set on the capitals of such tokens.
-pub(crate) fn plain_tokens(text: &str) -> Vec<Option<PlainToken>> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut plain = vec![None; chars.len()];
-    let mut after_number = false;
-    let mut i = 0;
-    while i < chars.len() {
-        if chars[i].is_whitespace() {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < chars.len() && !chars[i].is_whitespace() {
-            i += 1;
-        }
-        let token = &chars[start..i];
-        let letters = token.iter().filter(|c| c.is_alphabetic()).count();
-        let upper = token.iter().filter(|c| c.is_uppercase()).count();
-        let lower = token.iter().any(|c| c.is_lowercase());
-        let digit = token.iter().any(|c| c.is_numeric());
-        let degree = token.contains(&'°');
-        let unit = after_number && letters <= 3 && !digit;
-        let kind = if digit || degree || (unit && upper > 0) {
-            Some(PlainToken::Numeric)
-        } else if upper >= 2 && !lower {
-            Some(PlainToken::Acronym)
-        } else {
-            None
-        };
-        if upper > 0 {
-            for (k, c) in token.iter().enumerate() {
-                if c.is_uppercase() {
-                    plain[start + k] = kind;
-                }
-            }
-        }
-        after_number = token
-            .iter()
-            .rev()
-            .find(|c| c.is_alphanumeric())
-            .is_some_and(|c| c.is_numeric());
-    }
-    plain
-}
-
 fn lines(points: &[Point]) -> Stroke {
     (
         points[0],
@@ -343,33 +277,4 @@ pub(crate) fn plain(c: char) -> Option<(f64, Vec<Stroke>)> {
         _ => return None,
     };
     Some((w, strokes))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{plain_tokens, PlainToken};
-
-    fn marked(text: &str) -> String {
-        text.chars()
-            .zip(plain_tokens(text))
-            .filter_map(|(c, p)| p.map(|_| c))
-            .collect()
-    }
-
-    #[test]
-    fn acronyms_identifiers_and_units_are_plain() {
-        assert_eq!(marked("Status LED"), "LED");
-        assert_eq!(marked("Check TP1 now"), "TP");
-        assert_eq!(marked("R1 D1 J1 +5V USB-C I/O"), "RDJVUSBCIO");
-        assert_eq!(marked("Format A4, LED."), "ALED");
-        assert_eq!(marked("64.2 °C"), "C");
-        assert_eq!(marked("Target 70°C"), "C");
-        assert_eq!(marked("5 V, 330 Ω, 20 mA, 10 kHz"), "VΩAH");
-        assert_eq!(marked("I am Alice. Wi-Fi ChatGPT x²"), "");
-        assert_eq!(marked("3 Pears and 2 Apples"), "");
-        let kinds = plain_tokens("LED TP1 °C");
-        assert_eq!(kinds[0], Some(PlainToken::Acronym));
-        assert_eq!(kinds[4], Some(PlainToken::Numeric));
-        assert_eq!(kinds[9], Some(PlainToken::Numeric));
-    }
 }

@@ -1,7 +1,7 @@
 use inkcommons_cursive::{
-    formula_labels, layout_formula, layout_formula_latex, CursiveOptions, Ductus, FormulaEdge,
-    FormulaError, FormulaGesture, FormulaNode, FormulaOptions, FormulaRelation, FrenchHand,
-    FORMULA_X_HEIGHT,
+    formula_forms, formula_labels, formula_latex, formula_truth, layout_formula,
+    layout_formula_latex, parse_formula_latex, CursiveOptions, Ductus, FormulaEdge, FormulaError,
+    FormulaGesture, FormulaNode, FormulaOptions, FormulaRelation, FrenchHand, FORMULA_X_HEIGHT,
 };
 
 fn s(label: &str) -> FormulaNode {
@@ -716,6 +716,182 @@ fn numerator_and_denominator_are_centred_on_the_bar() {
                     let off = row_centre(row) - centre(0);
                     assert!(off.abs() < 0.06 * h, "{source} {name} seed {seed}: {off}");
                 }
+            }
+        }
+    }
+}
+
+/// The ink of symbol `index` as strokes.
+fn strokes_of(gesture: &FormulaGesture, index: u32) -> Vec<Vec<(f64, f64)>> {
+    let mut out: Vec<Vec<(f64, f64)>> = Vec::new();
+    for p in gesture.points.iter().filter(|p| p.letter == index) {
+        if p.pen_down == 0 || out.is_empty() {
+            out.push(Vec::new());
+        }
+        out.last_mut().unwrap().push((p.x, p.y));
+    }
+    out
+}
+
+#[test]
+fn variant_greek_letters_have_their_own_forms_and_keep_their_class() {
+    // The vocabulary v1 is unchanged; the variant forms are extra input.
+    assert_eq!(formula_labels().count(), 118);
+    let options = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    for (plain, variant) in [
+        ("\\phi", "\\varphi"),
+        ("\\epsilon", "\\varepsilon"),
+        ("\\theta", "\\vartheta"),
+        ("\\rho", "\\varrho"),
+        ("\\sigma", "\\varsigma"),
+        ("\\pi", "\\varpi"),
+    ] {
+        assert!(formula_forms().any(|l| l == variant), "{variant}");
+        assert_eq!(formula_truth(variant), plain);
+        let a = layout_formula(&[s(plain)], 3, &options).unwrap();
+        let b = layout_formula(&[s(variant)], 3, &options).unwrap();
+        assert_ne!(a.points, b.points, "{variant} has its own form");
+        // The symbol keeps the v1 label, so the truth stays one class.
+        assert_eq!(b.symbols[0].label, plain);
+        let latex = formula_latex(&parse_formula_latex(&format!("{variant} x")).unwrap());
+        assert_eq!(latex, format!("{plain} x"));
+    }
+}
+
+#[test]
+fn greek_capitals_stand_as_tall_as_digits() {
+    let options = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    let height = |label: &str| {
+        let gesture = layout_formula(&[s(label)], 3, &options).unwrap();
+        let b = bounds(&gesture, 0);
+        -b.2
+    };
+    let digit = height("7");
+    for capital in [
+        "\\Gamma", "\\Delta", "\\Theta", "\\Lambda", "\\Sigma", "\\Pi", "\\Phi", "\\Psi", "\\Omega",
+    ] {
+        let h = height(capital);
+        assert!(
+            (h - digit).abs() < 0.15 * digit,
+            "{capital}: {h} vs {digit}"
+        );
+    }
+    // A capital and its lowercase letter differ.
+    for (lower, upper) in [
+        ("\\gamma", "\\Gamma"),
+        ("\\lambda", "\\Lambda"),
+        ("\\psi", "\\Psi"),
+        ("\\phi", "\\Phi"),
+    ] {
+        let a = layout_formula(&[s(lower)], 3, &options).unwrap();
+        let b = layout_formula(&[s(upper)], 3, &options).unwrap();
+        assert_ne!(a.points, b.points, "{lower} {upper}");
+    }
+}
+
+/// Signed area of a stroke on the page (y down): positive is clockwise.
+fn turning(stroke: &[(f64, f64)]) -> f64 {
+    stroke
+        .iter()
+        .zip(stroke.iter().cycle().skip(1))
+        .map(|(a, b)| a.0 * b.1 - b.0 * a.1)
+        .sum::<f64>()
+        / 2.
+}
+
+#[test]
+fn sigma_turns_clockwise_by_default_and_sometimes_anticlockwise() {
+    let default = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    let gesture = layout_formula(&[s("\\sigma")], 0, &default).unwrap();
+    assert!(turning(&strokes_of(&gesture, 0)[0]) > 0., "clockwise bowl");
+    let seeded = FormulaOptions::default();
+    let clockwise = (0..200)
+        .filter(|&seed| {
+            let gesture = layout_formula(&[s("\\sigma")], seed, &seeded).unwrap();
+            turning(&strokes_of(&gesture, 0)[0]) > 0.
+        })
+        .count();
+    // The usual form is the more likely, the other still appears.
+    assert!((120..190).contains(&clockwise), "{clockwise} of 200");
+}
+
+#[test]
+fn round_digits_and_the_closed_phi_turn_anticlockwise() {
+    let options = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    // ϕ: the stem, then the bowl anticlockwise.
+    let gesture = layout_formula(&[s("\\phi")], 0, &options).unwrap();
+    let strokes = strokes_of(&gesture, 0);
+    assert_eq!(strokes.len(), 2);
+    assert!(turning(&strokes[1]) < 0.);
+    for label in ["\\theta", "\\Theta", "\\Phi"] {
+        let gesture = layout_formula(&[s(label)], 0, &options).unwrap();
+        let bowl = strokes_of(&gesture, 0)
+            .into_iter()
+            .max_by(|a, b| turning(a).abs().total_cmp(&turning(b).abs()))
+            .unwrap();
+        assert!(turning(&bowl) < 0., "{label}");
+    }
+}
+
+#[test]
+fn integral_height_follows_handwriting() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..8 {
+            let gesture = layout_formula(&[s("\\int"), s("x")], seed, &options).unwrap();
+            let b = bounds(&gesture, 0);
+            let height = (b.3 - b.2) / h;
+            // About 5.3 measured x-heights in handwriting, 4.85 nominal ones.
+            assert!((4.5..5.2).contains(&height), "seed {seed}: {height}");
+        }
+    }
+}
+
+#[test]
+fn the_integrand_starts_after_both_bounds_and_d_has_room_before_it() {
+    let h = FORMULA_X_HEIGHT;
+    for latex in [
+        "\\int_0^{\\infty}\\!x^2\\,\\mathrm{d}x",
+        "\\int_0^{\\infty}x^2\\,\\mathrm{d}x",
+    ] {
+        for options in pens() {
+            for seed in 0..16 {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+                let at = |l: &str| labels.iter().position(|&x| x == l).unwrap() as u32;
+                let (infinity, lower) = (at("\\infty"), at("0"));
+                let x = labels.iter().position(|&l| l == "x").unwrap() as u32;
+                let integrand = bounds(&gesture, x);
+                // No column shared with either bound, as written.
+                for bound in [infinity, lower] {
+                    let b = bounds(&gesture, bound);
+                    assert!(integrand.0 > b.1, "{latex} seed {seed}: bound {bound}");
+                }
+                // x² … d x: a clear space before d, a small one after.
+                let d = at("d");
+                let exponent = bounds(&gesture, d - 1);
+                let base = bounds(&gesture, d - 2);
+                let dee = bounds(&gesture, d);
+                let var = bounds(&gesture, d + 1);
+                let before = dee.0 - exponent.1.max(base.1);
+                let after = var.0 - dee.1;
+                assert!(before > 0.5 * h, "{latex} seed {seed}: {before}");
+                assert!(
+                    before > after + 0.3 * h,
+                    "{latex} seed {seed}: {before} {after}"
+                );
             }
         }
     }

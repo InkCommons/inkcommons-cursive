@@ -8,7 +8,7 @@
 //! is always written with one form per symbol. Spacing commands, `\left`,
 //! `\right` and font commands are dropped: the layout spaces symbols itself.
 
-use super::{formula_labels, FormulaNode};
+use super::{formula_forms, formula_labels, formula_truth, FormulaNode};
 
 /// Why a LaTeX source could not become a layout tree. `at` is a byte offset
 /// in the source.
@@ -157,12 +157,6 @@ fn label(token: &Token) -> Option<String> {
         "ne" | "neq" => "neq",
         "lt" => return Some("<".into()),
         "gt" => return Some(">".into()),
-        "varepsilon" => "epsilon",
-        "vartheta" => "theta",
-        "varphi" => "phi",
-        "varpi" => "pi",
-        "varrho" => "rho",
-        "varsigma" => "sigma",
         "rightarrow" | "longrightarrow" => "to",
         "lbrace" | "{" => return Some("\\{".into()),
         "rbrace" | "}" => return Some("\\}".into()),
@@ -180,7 +174,7 @@ fn label(token: &Token) -> Option<String> {
         other => other,
     };
     let text = format!("\\{canonical}");
-    (text != "\\sqrt" && formula_labels().any(|l| l == text)).then_some(text)
+    (text != "\\sqrt" && formula_forms().any(|l| l == text)).then_some(text)
 }
 
 struct Parser {
@@ -440,7 +434,7 @@ fn write_row(row: &[FormulaNode], out: &mut Vec<String>) {
     for node in row {
         match node {
             FormulaNode::Symbol { label, sub, sup } => {
-                out.push(label.clone());
+                out.push(formula_truth(label).to_string());
                 write_scripts(sub, sup, out);
             }
             FormulaNode::Fraction {

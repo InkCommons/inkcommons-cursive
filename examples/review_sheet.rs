@@ -174,7 +174,35 @@ const SHEET: &[(&str, &[&str])] = &[
             "\\frac{1}{2}+\\frac{1}{4}+\\frac{1}{8}+\\frac{1}{16}=\\frac{15}{16}",
         ],
     ),
+    // Added categories go last, so that a formula keeps its number.
+    (
+        "Greek variants",
+        &[
+            "\\phi\\varphi\\Phi",
+            "\\epsilon\\varepsilon",
+            "\\theta\\vartheta\\Theta",
+            "\\rho\\varrho",
+            "\\sigma\\varsigma\\Sigma",
+            "\\pi\\varpi\\Pi",
+            "\\omega\\Omega",
+            "\\delta\\Delta",
+            "\\gamma\\Gamma",
+            "\\lambda\\Lambda",
+            "\\psi\\Psi",
+            "\\alpha\\beta\\mu\\tau",
+        ],
+    ),
+    (
+        "Integrals, continued",
+        &[
+            "\\int_0^{\\infty}\\!x^2\\,\\mathrm{d}x",
+            "\\int_0^{\\infty}x^2\\,\\mathrm{d}x",
+        ],
+    ),
 ];
+/// Categories drawn with their stroke order: a dot where each stroke
+/// starts, its number and an arrow along it.
+const DUCTUS: &[&str] = &["Greek variants"];
 
 fn formulas() -> Vec<(&'static str, &'static str)> {
     SHEET
@@ -184,7 +212,7 @@ fn formulas() -> Vec<(&'static str, &'static str)> {
 }
 
 /// One handwritten formula as an SVG, or the engine's error.
-fn ink(latex: &str, hand: FrenchHand, seed: u64) -> String {
+fn ink(latex: &str, hand: FrenchHand, seed: u64, ductus: bool) -> String {
     let options = FormulaOptions {
         pen: hand.pen(),
         hand,
@@ -199,6 +227,8 @@ fn ink(latex: &str, hand: FrenchHand, seed: u64) -> String {
             )
         }
     };
+    // The stroke-order block is drawn twice as large, to read the overlay.
+    let px = if ductus { 2. * PX } else { PX };
     let points = &gesture.points;
     if points.is_empty() {
         return "<span class=\"error\">no ink</span>".into();
@@ -208,12 +238,12 @@ fn ink(latex: &str, hand: FrenchHand, seed: u64) -> String {
         (x0, x1, y0, y1) = (x0.min(p.x), x1.max(p.x), y0.min(p.y), y1.max(p.y));
     }
     let pad = 0.1;
-    let (w, h) = ((x1 - x0 + 2. * pad) * PX, (y1 - y0 + 2. * pad) * PX);
+    let (w, h) = ((x1 - x0 + 2. * pad) * px, (y1 - y0 + 2. * pad) * px);
     // Pen samples closer than half a pixel to the last one kept add nothing.
     let mut path = String::new();
     let mut last = (f64::MAX, f64::MAX);
     for (i, p) in points.iter().enumerate() {
-        let (x, y) = ((p.x - x0 + pad) * PX, (p.y - y0 + pad) * PX);
+        let (x, y) = ((p.x - x0 + pad) * px, (p.y - y0 + pad) * px);
         let end = points.get(i + 1).is_none_or(|q| q.pen_down == 0);
         if p.pen_down == 0 {
             let _ = write!(path, "M{x:.1} {y:.1}");
@@ -224,25 +254,89 @@ fn ink(latex: &str, hand: FrenchHand, seed: u64) -> String {
         }
         last = (x, y);
     }
-    let baseline = (0. - y0 + pad) * PX;
+    let baseline = (0. - y0 + pad) * px;
+    let overlay = if ductus {
+        order(points, |x, y| ((x - x0 + pad) * px, (y - y0 + pad) * px))
+    } else {
+        String::new()
+    };
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w:.0}\" height=\"{h:.0}\" viewBox=\"0 0 {w:.1} {h:.1}\">\
 <line class=\"base\" x1=\"0\" x2=\"{w:.1}\" y1=\"{baseline:.1}\" y2=\"{baseline:.1}\"/>\
-<path d=\"{path}\"/></svg>"
+<path d=\"{path}\"/>{overlay}</svg>"
     )
+}
+
+/// The stroke-order overlay: for each stroke, a dot at its start, its
+/// number in writing order and an arrow a little way along it.
+fn order(points: &[inkcommons_cursive::PenPoint], at: impl Fn(f64, f64) -> (f64, f64)) -> String {
+    let mut strokes: Vec<Vec<(f64, f64)>> = Vec::new();
+    for p in points {
+        if p.pen_down == 0 || strokes.is_empty() {
+            strokes.push(Vec::new());
+        }
+        strokes.last_mut().expect("a stroke").push(at(p.x, p.y));
+    }
+    let mut out = String::from("<g class=\"order\">");
+    for (n, stroke) in strokes.iter().enumerate() {
+        let (sx, sy) = stroke[0];
+        let _ = write!(
+            out,
+            "<circle cx=\"{sx:.1}\" cy=\"{sy:.1}\" r=\"2.6\"/><text x=\"{:.1}\" y=\"{:.1}\">{}</text>",
+            sx - 9.,
+            sy - 3.,
+            n + 1
+        );
+        // An arrow head at about a quarter of the stroke, along its direction.
+        let length: Vec<f64> = stroke
+            .windows(2)
+            .scan(0., |s, w| {
+                *s += (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+                Some(*s)
+            })
+            .collect();
+        let Some(&total) = length.last() else {
+            continue;
+        };
+        if total < 8. {
+            continue;
+        }
+        let k = length.iter().position(|&l| l >= total * 0.28).unwrap_or(0) + 1;
+        let j = length
+            .iter()
+            .position(|&l| l >= total * 0.28 - 4.)
+            .unwrap_or(0);
+        let ((ax, ay), (bx, by)) = (stroke[j], stroke[k]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let norm = dx.hypot(dy).max(1e-9);
+        let (ux, uy) = (dx / norm, dy / norm);
+        let (tip, back) = ((bx, by), (bx - ux * 6., by - uy * 6.));
+        let _ = write!(
+            out,
+            "<path class=\"arrow\" d=\"M{:.1} {:.1}L{:.1} {:.1}L{:.1} {:.1}Z\"/>",
+            tip.0,
+            tip.1,
+            back.0 - uy * 3.,
+            back.1 + ux * 3.,
+            back.0 + uy * 3.,
+            back.1 - ux * 3.
+        );
+    }
+    out + "</g>"
 }
 
 /// The ink cells of every formula, hand and seed, one per line.
 fn dump(hands: &[FrenchHand]) -> String {
     let mut out = String::new();
-    for (i, (_, latex)) in formulas().iter().enumerate() {
+    for (i, (category, latex)) in formulas().iter().enumerate() {
+        let ductus = DUCTUS.contains(category);
         for &hand in hands {
             for seed in SEEDS {
                 let _ = writeln!(
                     out,
                     "{i}\t{}\t{seed}\t{}",
                     hand.name(),
-                    ink(latex, hand, seed)
+                    ink(latex, hand, seed, ductus)
                 );
             }
         }
@@ -292,17 +386,29 @@ fn token(label: &str) -> String {
                 "beta" => "β",
                 "gamma" => "γ",
                 "delta" => "δ",
-                "epsilon" => "ε",
+                "epsilon" => "ϵ",
+                "varepsilon" => "ε",
                 "theta" => "θ",
+                "vartheta" => "ϑ",
                 "lambda" => "λ",
                 "mu" => "μ",
                 "pi" => "π",
                 "rho" => "ρ",
+                "varrho" => "ϱ",
                 "sigma" => "σ",
+                "varsigma" => "ς",
                 "tau" => "τ",
-                "phi" => "φ",
+                "phi" => "ϕ",
+                "varphi" => "φ",
+                "varpi" => "ϖ",
+                "psi" => "ψ",
                 "omega" => "ω",
                 "Delta" => "Δ",
+                "Gamma" => "Γ",
+                "Theta" => "Θ",
+                "Lambda" => "Λ",
+                "Phi" => "Φ",
+                "Psi" => "Ψ",
                 "Sigma" => "Σ",
                 "Pi" => "Π",
                 "Omega" => "Ω",
@@ -508,6 +614,9 @@ figcaption { font-size: 10px; color: #666; }
 svg { max-width: 240px; height: auto; display: block; }
 svg path { fill: none; stroke: #111; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 svg line.base { stroke: #9cc3e6; stroke-width: 0.6; }
+.order circle { fill: #c0392b; }
+.order text { font: 9px sans-serif; fill: #c0392b; }
+svg path.arrow { fill: #c0392b; stroke: none; }
 .error { color: #b00020; font-size: 11px; }
 ";
 
