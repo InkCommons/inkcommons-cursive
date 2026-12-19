@@ -126,7 +126,7 @@ impl FontParams {
             ..Default::default()
         };
         let seed = u64::from(self.seed) + ch as u64 + ((form.variant + 1) as u64) * 101;
-        let (mut gesture, cursor) = plan_with_advance(
+        let (mut gesture, starts) = plan_with_advance(
             &text,
             seed,
             &self.pen,
@@ -160,10 +160,11 @@ impl FontParams {
         };
         let scale = self.x_height * EM / 0.42;
         let sx = scale * self.letter_width * (1. + 0.065 * f64::from(form.variant));
+        // After a lift the advance stops at the pen position, not at the first
+        // ink of the probe letter, whose own start would be counted twice.
         let next = match following {
-            None => cursor * self.pen.width,
             Some(i) if joined => points[i - 1].x,
-            Some(i) => points[i].x,
+            _ => starts[end as usize] * self.pen.width,
         };
         let advance = ((next - origin) * sx + EM * self.letter_spacing)
             .round()

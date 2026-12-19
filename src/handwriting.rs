@@ -184,6 +184,8 @@ struct Mark {
 }
 
 const BODY: f64 = 0.42;
+/// Space after a lift that ends a letter's exit, in layout units.
+pub(crate) const LIFT_GAP: f64 = 0.12;
 
 struct Frame {
     origin: f64,
@@ -195,6 +197,38 @@ struct Frame {
 }
 
 impl Frame {
+    /// Leftmost sampled ink of a glyph, including its marks, after the
+    /// final pen shear `x * width - y * slant`.
+    fn left(&self, glyph: &letters::Glyph, sheared: impl Fn(Point) -> f64) -> f64 {
+        let mut left = f64::INFINITY;
+        let mut sample = |p: Point| left = left.min(sheared(self.map(p)));
+        let strokes = std::iter::once((glyph.start, glyph.path.as_slice()))
+            .chain(glyph.extra.iter().map(|(s, p)| (*s, p.as_slice())));
+        for (start, path) in strokes {
+            let mut a = start;
+            sample(a);
+            for &Cubic(b, c, d) in path {
+                for step in 1..=16 {
+                    let t = f64::from(step) / 16.;
+                    let u = 1. - t;
+                    let at = |i: fn(Point) -> f64| {
+                        u * u * u * i(a)
+                            + 3. * u * u * t * i(b)
+                            + 3. * u * t * t * i(c)
+                            + t * t * t * i(d)
+                    };
+                    sample((at(|p| p.0), at(|p| p.1)));
+                }
+                a = d;
+            }
+        }
+        for &(a, b) in &glyph.marks {
+            sample(a);
+            sample(b);
+        }
+        left
+    }
+
     // Smooth displacement in local coordinates keeps retraced points aligned.
     fn map(&self, (x, y): Point) -> Point {
         let bend = self.bow * (x * 3.1 + y * 1.7).sin();
@@ -496,7 +530,7 @@ pub(crate) fn plan_with_advance(
     forms: &LetterForms,
     writer: &Writer,
     schedule: MarkSchedule,
-) -> Result<(Gesture, f64), LayoutError> {
+) -> Result<(Gesture, Vec<f64>), LayoutError> {
     let school = forms.school.as_ref();
     if school
         .and_then(|s| s.proportions)
@@ -525,7 +559,12 @@ pub(crate) fn plan_with_advance(
     let mut marks = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
+    // Rightmost ink of a capital that ended with a lift, before the next letter.
+    let mut capital_edge: Option<f64> = None;
+    // Pen position at the start of each character, then after the last one.
+    let mut starts = vec![0.; text.chars().count() + 1];
     let high_exit = |ch| high_join(school, ch);
+    let sheared = |(x, y): Point| x * options.width - y * options.slant;
     let inherited = match (style.defer_marks, school) {
         (false, _) => MarkTiming::Letter,
         (true, Some(s)) if s.marks_after_word => MarkTiming::Word,
@@ -546,6 +585,8 @@ pub(crate) fn plan_with_advance(
     })
     .peekable();
     while let Some((index, ch)) = chars.next() {
+        starts[index] = cursor;
+        let after_capital = capital_edge.take();
         let plain = ch.is_uppercase()
             && (school.is_some_and(|s| s.print_capitals)
                 || !style.ornate_capitals.applies(context));
@@ -629,7 +670,7 @@ pub(crate) fn plan_with_advance(
         }
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;
-        let frame = Frame {
+        let mut frame = Frame {
             origin: cursor,
             baseline,
             width: scale * (1. + noise() * 0.091),
@@ -637,6 +678,13 @@ pub(crate) fn plan_with_advance(
             lean,
             bow: noise() * 0.025,
         };
+        // A detached capital ends the cursive run. Without an incoming join
+        // the first lowercase letter starts one lift after the capital's ink,
+        // instead of keeping the empty room of an absent lead-in.
+        if let Some(edge) = after_capital.filter(|_| ch.is_lowercase() && !joined) {
+            let gap = (frame.left(&glyph, sheared) - edge) / options.width;
+            frame.origin += (LIFT_GAP - gap).min(0.);
+        }
         let index = index as u32;
         if !joined {
             pen.push(frame.map(glyph.start), index, false);
@@ -678,7 +726,7 @@ pub(crate) fn plan_with_advance(
         if let Some(width) = glyph.advance {
             cursor = frame.map((width, 0.)).0;
         } else if detached_exit {
-            cursor += if ch == 'X' { BODY * 2.0 } else { 0.12 };
+            cursor += if ch == 'X' { BODY * 2.0 } else { LIFT_GAP };
         }
         if ch.is_lowercase()
             && next.is_some_and(char::is_uppercase)
@@ -716,14 +764,27 @@ pub(crate) fn plan_with_advance(
                 pen.push(continuation, index, false);
             }
         }
+        if ch.is_uppercase() && boundary {
+            let ink = pen
+                .points
+                .iter()
+                .filter(|p| p.letter == index)
+                .map(|p| sheared((p.x, p.y)));
+            let accents = pending
+                .iter()
+                .filter(|m| m.letter == index)
+                .flat_map(|m| [sheared(m.start), sheared(m.end)]);
+            capital_edge = Some(ink.chain(accents).fold(f64::NEG_INFINITY, f64::max));
+        }
         prev = (!boundary).then_some(ch);
     }
+    starts[text.chars().count()] = cursor;
     Ok((
         Gesture {
             points: pen.points,
             marks,
         },
-        cursor,
+        starts,
     ))
 }
 #[cfg(test)]

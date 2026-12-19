@@ -206,3 +206,73 @@ fn capital_modes_are_part_of_the_font() {
         assert_eq!((strokes(0), strokes(1)), (1, 4));
     }
 }
+
+// A capital that ends with a lift is followed by its first lowercase letter
+// one lift gap later, as in the engine. The advance stops at the engine's pen
+// position and GPOS kern closes the room of an absent lead-in. The gesture
+// replay uses the same positions, so the check runs on the ICgs strokes.
+#[cfg(feature = "opentype")]
+#[test]
+fn lowercase_follows_a_detached_capital_like_the_player() {
+    use inkcommons_cursive::{
+        layout_french_hand,
+        opentype::{GestureFont, Settings},
+        FrenchStyle, OrnateCapitals, PenPoint,
+    };
+    fn gap(points: &[PenPoint], left: u32) -> f64 {
+        let xs = |k| points.iter().filter(move |p| p.letter == k).map(|p| p.x);
+        xs(left + 1).fold(f64::INFINITY, f64::min) - xs(left).fold(f64::NEG_INFINITY, f64::max)
+    }
+    for preset in [
+        "eduscol-2013-b",
+        "eduscol-2013-a",
+        "ecole",
+        "traditionnelle",
+    ] {
+        for capitals in ["plain", "ornate", "word"] {
+            let query = format!("v=1&preset={preset}&capitals={capitals}&gestures=true");
+            let p = FontParams::from_query(&query).unwrap();
+            let face = GestureFont::new(&build(&p).unwrap()).unwrap();
+            // Engine units to em, and the engine's gap after a lift.
+            let em = p.x_height / 0.42 * p.letter_width * p.pen.width;
+            let lift = 0.12 * em;
+            let ornate = if capitals == "plain" {
+                OrnateCapitals::Never
+            } else {
+                OrnateCapitals::Always
+            };
+            let style = FrenchStyle {
+                ornate_capitals: ornate,
+                ..Default::default()
+            };
+            for word in ["Paris", "Émilie", "Le", "Bonjour"] {
+                let font = gap(&face.layout(word, Settings::default()).unwrap().points, 0);
+                let ink = layout_french_hand(word, 7, &p.pen, &style, p.hand).unwrap();
+                let player = gap(&ink, 0) * em / p.pen.width;
+                let label = format!("{preset} {capitals} {word}: font {font:.3} em");
+                assert!(font < lift + 0.01, "{label}, lift {lift:.3}");
+                // Both 2013 hands start without variation, so the
+                // font and the player draw the same capital and letter.
+                if p.school.print_capitals && capitals == "plain" {
+                    assert!((font - player).abs() < 0.01, "{label}, player {player:.3}");
+                }
+                // Écriture B has no lead-in: the gap is exactly one lift.
+                if preset == "eduscol-2013-b" {
+                    assert!(font > lift - 0.01, "{label}, lift {lift:.3}");
+                }
+            }
+            if preset == "eduscol-2013-b" {
+                // A lowercase letter after the lift that follows j.
+                let after_lift = gap(&face.layout("jour", Settings::default()).unwrap().points, 0);
+                let font = gap(
+                    &face.layout("Paris", Settings::default()).unwrap().points,
+                    0,
+                );
+                assert!(
+                    font <= after_lift,
+                    "{capitals}: {font:.3} > {after_lift:.3}"
+                );
+            }
+        }
+    }
+}
