@@ -1358,3 +1358,81 @@ fn the_rest_of_the_greek_alphabet_is_written() {
         .collect();
     assert_eq!(labels, ["\\Upsilon"]);
 }
+
+#[test]
+fn column_vectors_stack_their_rows_inside_stretched_parentheses() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..6 {
+            for (latex, count) in [
+                ("\\begin{pmatrix}1\\\\2\\end{pmatrix}", 2usize),
+                ("\\begin{pmatrix}x\\\\y\\\\z\\end{pmatrix}", 3),
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                check_strokes(&gesture);
+                let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+                assert_eq!(labels.first(), Some(&"("));
+                assert_eq!(labels.last(), Some(&")"));
+                assert_eq!(labels.len(), count + 2);
+                let open = bounds(&gesture, 0);
+                let close = bounds(&gesture, count as u32 + 1);
+                let cells: Vec<_> = (1..=count as u32).map(|i| bounds(&gesture, i)).collect();
+                for pair in cells.windows(2) {
+                    // Each row below the one before, clear of it.
+                    assert!(pair[1].2 > pair[0].3, "{latex} seed {seed}");
+                }
+                for cell in &cells {
+                    // Inside the brackets, which reach past the first and
+                    // last rows.
+                    assert!(cell.0 > open.1 && cell.1 < close.0, "{latex} seed {seed}");
+                }
+                assert!(open.2 < cells[0].2 && open.3 > cells[count - 1].3);
+                // Centred on the maths axis.
+                let middle = (open.2 + open.3) / 2.;
+                assert!((middle + 0.5 * h).abs() < 0.3 * h, "{latex}: {middle}");
+                // Rows go below each other in the label graph.
+                assert!(gesture.edges.iter().any(|e| e.parent == 1
+                    && e.child == 2
+                    && e.relation == FormulaRelation::Below));
+            }
+        }
+    }
+}
+
+#[test]
+fn matrices_read_and_write_back() {
+    for (source, canonical) in [
+        (
+            "\\begin{pmatrix}1\\\\2\\end{pmatrix}",
+            "( \\begin{matrix} 1 \\\\ 2 \\end{matrix} )",
+        ),
+        (
+            "\\begin{bmatrix}a&b\\\\c&d\\\\\\end{bmatrix}",
+            "[ \\begin{matrix} a & b \\\\ c & d \\end{matrix} ]",
+        ),
+        (
+            "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}",
+            "| \\begin{matrix} a & b \\\\ c & d \\end{matrix} |",
+        ),
+    ] {
+        let read = formula_latex(&parse_formula_latex(source).unwrap());
+        assert_eq!(read, canonical);
+        assert_eq!(
+            formula_latex(&parse_formula_latex(&read).unwrap()),
+            canonical
+        );
+    }
+    assert!(parse_formula_latex("\\begin{cases}1\\end{cases}").is_err());
+    assert!(parse_formula_latex("\\begin{pmatrix}1\\end{bmatrix}").is_err());
+    assert!(layout_formula_latex(
+        "\\begin{pmatrix}&\\\\&\\end{pmatrix}",
+        1,
+        &FormulaOptions::default()
+    )
+    .is_err());
+    // Alignment marks outside a matrix write nothing.
+    assert_eq!(
+        formula_latex(&parse_formula_latex("a&=b").unwrap()),
+        "a = b"
+    );
+}
