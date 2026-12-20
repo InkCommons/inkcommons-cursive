@@ -74,25 +74,28 @@ const FRACTION_JITTER: f64 = 0.05;
 /// Width of an empty box (an empty numerator, script or radicand, or a
 /// formula editor's placeholder), in x-heights.
 const BLANK_WIDTH: f64 = 0.8;
-/// Integral bounds, anchored on the ends of the sign's stroke: the lower
-/// bound sits under the foot, starting just right of the foot end, its top
-/// a little below the sign; the upper bound starts just right of the top
-/// hook end with its middle above it, in x-heights.
-const INTEGRAL_LOWER_X: f64 = 0.15;
-const INTEGRAL_LOWER_CLEAR: f64 = 0.18;
-const INTEGRAL_UPPER_X: f64 = 0.25;
-const INTEGRAL_UPPER_RISE: f64 = 1.4;
-/// Lean of the integral sign once written, like a long s: the tangent of
-/// 12 degrees from the vertical. A pen that leans more keeps its own lean.
-const INTEGRAL_LEAN: f64 = 0.2126;
+/// Integral bounds hug the ends of the sign, as in handwriting: the upper
+/// bound just above the top hook, starting a little left of its end so
+/// that it sits slightly right of it; the lower bound just below the foot,
+/// starting a little right of its end. Clearance and offsets in x-heights.
+const INTEGRAL_BOUND_CLEAR: f64 = 0.14;
+const INTEGRAL_UPPER_X: f64 = -0.05;
+const INTEGRAL_LOWER_X: f64 = 0.12;
+/// Lean of the integral sign once written: nearly upright, the tangent of
+/// 7 degrees from the vertical. A pen that leans more keeps its own lean.
+const INTEGRAL_LEAN: f64 = 0.1228;
 /// Room above the content of a radical, superscripts included, to its bar.
 const ROOT_CLEAR: f64 = 0.3;
 /// Space between a differential d and its variable (d x), in x-heights.
 const DIFFERENTIAL_GAP: f64 = 0.23;
 /// A thin space before a differential d, on top of the gap between symbols,
-/// in x-heights: `\\,` written or not. `\\!` never brings ink closer
-/// than the gap.
-const DIFFERENTIAL_SPACE: f64 = 0.35;
+/// in x-heights: `\\,` written or not (`t dt` as `tdt`). `\\!` never
+/// brings ink closer than the gap.
+const DIFFERENTIAL_SPACE: f64 = 0.75;
+/// Room between a function name and its argument (`cos t`, not `cost`),
+/// and before the name after a letter or a digit (`2 sin x`), on top of the
+/// gap between symbols, in x-heights. None before a bracket.
+const FUNCTION_SPACE: f64 = 0.55;
 /// A prime: its gap from the base's ink, how far its top sits below the
 /// top of a tall base, and the highest its top sits over a short base, in
 /// x-heights.
@@ -108,10 +111,21 @@ const VEC_MARGIN: f64 = 0.12;
 const VEC_HALF: f64 = 0.4;
 const ACCENT_OVERHANG: f64 = 0.06;
 const ARROW_HEAD: f64 = 0.3;
-/// Height of the integral sign in glyph scale and of its centre above the
-/// baseline, in x-heights.
-const INTEGRAL_HEIGHT: f64 = 2.53;
-const INTEGRAL_AXIS: f64 = 0.93;
+/// The integral sign spans its integrand and any fraction of its row
+/// (`1/T ∫…`), from a little above their top to a little below their
+/// bottom, and at least from INTEGRAL_TOP above the baseline to
+/// INTEGRAL_BOTTOM below it, in x-heights: as tall as a fraction of two
+/// digits with some room, as handwritten on ruled paper. Its width grows
+/// with its height.
+const INTEGRAL_TOP: f64 = 3.0;
+const INTEGRAL_BOTTOM: f64 = 1.65;
+const INTEGRAL_OVER: f64 = 0.45;
+const INTEGRAL_UNDER: f64 = 0.5;
+const INTEGRAL_WIDEN: f64 = 1.0;
+/// A fraction inside a script or a bound is smaller again than its
+/// script, and closer to its bar.
+const SCRIPT_FRACTION: f64 = 0.78;
+const SCRIPT_FRACTION_GAP: f64 = 0.55;
 /// Delimiters: default top and bottom, and the room around their content,
 /// in x-heights.
 const DELIMITER_TOP: f64 = 1.9;
@@ -497,6 +511,8 @@ pub fn layout_formula(
         habits: HashMap::new(),
         symbols: numbering.symbols,
         forms: numbering.forms,
+        script: 0,
+        span: None,
     };
     let mut formula = layout.row(&tree, 1.)?;
     formula.translate(-formula.x0, 0.);
@@ -967,6 +983,47 @@ struct Layout<'a> {
     habits: HashMap<String, usize>,
     symbols: Vec<FormulaSymbol>,
     forms: Vec<String>,
+    /// How many scripts or bounds deep the current row is.
+    script: usize,
+    /// The top and bottom of the integrand of the integral sign about to
+    /// be written, at the row's baseline.
+    span: Option<(f64, f64)>,
+}
+
+/// A function name written as a word: `\sin`, `\cos`, `\lim`, `\ln`…
+fn is_function(label: &str) -> bool {
+    label.starts_with('\\')
+        && label.len() > 2
+        && glyphs::cursive(label) == Some(&label[1..])
+        && text_word(label).is_none()
+}
+
+/// A letter that can follow a differential d: a Latin or a lowercase Greek
+/// letter.
+fn is_variable(label: &str) -> bool {
+    (label.len() == 1 && label.as_bytes()[0].is_ascii_alphabetic())
+        || matches!(
+            label,
+            "\\alpha"
+                | "\\beta"
+                | "\\gamma"
+                | "\\theta"
+                | "\\vartheta"
+                | "\\lambda"
+                | "\\mu"
+                | "\\nu"
+                | "\\xi"
+                | "\\rho"
+                | "\\sigma"
+                | "\\tau"
+                | "\\phi"
+                | "\\varphi"
+                | "\\psi"
+                | "\\omega"
+                | "\\zeta"
+                | "\\eta"
+                | "\\chi"
+        )
 }
 
 impl Layout<'_> {
@@ -1013,12 +1070,6 @@ impl Layout<'_> {
         }
     }
 
-    /// Horizontal offset that keeps a point `dy` below another at the same
-    /// written distance once the pen's shear is applied.
-    fn unlean(&self, dy: f64) -> f64 {
-        self.options.pen.slant * dy / self.options.pen.width
-    }
-
     fn label(&self, index: u32) -> String {
         self.symbols[index as usize].label.clone()
     }
@@ -1027,16 +1078,101 @@ impl Layout<'_> {
         if nodes.is_empty() {
             return Ok(Ink::blank(scale));
         }
-        // Lay out everything but delimiters first: they stretch to the rest.
+        // The label of each symbol, with or without its scripts.
+        let symbols: Vec<Option<String>> = nodes
+            .iter()
+            .map(|node| match node {
+                Numbered::Symbol { index, .. } => Some(self.label(*index)),
+                _ => None,
+            })
+            .collect();
+        let plains: Vec<Option<String>> = nodes
+            .iter()
+            .zip(&symbols)
+            .map(|(node, label)| match node {
+                Numbered::Symbol {
+                    sub: None,
+                    sup: None,
+                    ..
+                } => label.clone(),
+                _ => None,
+            })
+            .collect();
+        let symbol = |i: usize| symbols.get(i).and_then(Option::as_deref);
+        let plain = |i: usize| plains.get(i).and_then(Option::as_deref);
+        let integral = |i: usize| symbol(i).is_some_and(is_integral);
+        // A d after an integral sign and before a single variable is a
+        // differential: it stays close to its variable, with a thin space
+        // before it. Right after the sign (`∫ dx f`), or ending the
+        // integrand: the row ends, or a relation, an operator, a
+        // punctuation mark, a closing bracket or another differential
+        // follows. Elsewhere a d is a letter (`a + d`, `dy/dx`).
+        let mut differential = vec![false; nodes.len()];
+        for i in (0..nodes.len()).rev() {
+            let pair = plain(i) == Some("d") && plain(i + 1).is_some_and(is_variable);
+            if !pair || !(0..i).any(integral) {
+                continue;
+            }
+            let ends = i + 2 >= nodes.len()
+                || differential.get(i + 2) == Some(&true)
+                || symbol(i + 2).is_some_and(|l| {
+                    extra_spacing(l) > 0. || matches!(l, "," | "." | ";" | ")" | "]" | "\\}" | "|")
+                });
+            differential[i] = ends || integral(i - 1);
+        }
+        // The integrand of each integral sign: what follows it up to its
+        // differentials or a relation.
+        let integrand_end = |i: usize| {
+            let mut end = i + 1;
+            while end < nodes.len() {
+                if symbol(end).is_some_and(|l| extra_spacing(l) == RELATION_SPACE) {
+                    break;
+                }
+                if differential[end] {
+                    end += 2;
+                    while differential.get(end) == Some(&true) {
+                        end += 2;
+                    }
+                    break;
+                }
+                end += 1;
+            }
+            end.min(nodes.len())
+        };
+        // Lay out everything but delimiters and integral signs first:
+        // delimiters stretch to the rest, signs to their integrand.
         let mut parts: Vec<Option<Ink>> = Vec::with_capacity(nodes.len());
-        for node in nodes {
-            let delimiter =
-                matches!(node, Numbered::Symbol { index, .. } if is_delimiter(&self.label(*index)));
-            parts.push(if delimiter {
+        for (i, node) in nodes.iter().enumerate() {
+            let deferred = integral(i) || symbol(i).is_some_and(is_delimiter);
+            parts.push(if deferred {
                 None
             } else {
                 Some(self.node(node, scale)?)
             });
+        }
+        for i in (0..nodes.len()).rev() {
+            if !integral(i) {
+                continue;
+            }
+            // The integrand, and any fraction of the row: the sign stands
+            // at least as tall as a fraction beside it.
+            let fractions = nodes
+                .iter()
+                .zip(&parts)
+                .filter(|(node, _)| matches!(node, Numbered::Fraction { .. }))
+                .filter_map(|(_, part)| part.as_ref());
+            let span = parts[i + 1..integrand_end(i)]
+                .iter()
+                .flatten()
+                .chain(fractions)
+                .filter(|ink| !ink.items.is_empty())
+                .fold(None, |span: Option<(f64, f64)>, ink| {
+                    Some(span.map_or((ink.top, ink.bottom), |(t, b)| {
+                        (t.min(ink.top), b.max(ink.bottom))
+                    }))
+                });
+            self.span = Some(span.unwrap_or((-H * scale, 0.)));
+            parts[i] = Some(self.node(&nodes[i], scale)?);
         }
         let labels: Vec<Option<String>> = nodes
             .iter()
@@ -1044,36 +1180,36 @@ impl Layout<'_> {
             .map(|(node, part)| part.is_none().then(|| self.label(node.head())))
             .collect();
         let extents = delimiter_extents(&labels, &parts, scale);
-        // A d after an integral sign and before a single letter is a
-        // differential: it stays close to its variable.
-        let plain = |node: &Numbered| match node {
-            Numbered::Symbol {
-                index,
-                sub: None,
-                sup: None,
-            } => Some(self.label(*index)),
-            _ => None,
+        // A function name before its argument, and after a letter, a digit
+        // or a closing bracket: a space, none before an opening bracket.
+        let function = |i: usize| symbol(i).is_some_and(is_function);
+        let opening = |i: usize| {
+            symbol(i).is_some_and(|l| {
+                matches!(
+                    l,
+                    "(" | "[" | "\\{" | "\\lVert" | "," | "." | ";" | "!" | "'"
+                ) || extra_spacing(l) > 0.
+            })
         };
-        let differential: Vec<bool> = (0..nodes.len())
+        let ordinary = |i: usize| match symbol(i) {
+            None => true,
+            Some(l) => {
+                (l.len() == 1 && l.as_bytes()[0].is_ascii_alphanumeric())
+                    || matches!(l, ")" | "]" | "\\}" | "\\rVert")
+                    || is_variable(l)
+            }
+        };
+        let function_space: Vec<bool> = (0..nodes.len())
             .map(|i| {
-                let letter = |node: &Numbered| matches!(node, Numbered::Symbol { index, .. }
-                    if { let l = self.label(*index); l.len() == 1 && l.as_bytes()[0].is_ascii_alphabetic() });
-                plain(&nodes[i]).as_deref() == Some("d")
-                    && nodes.get(i + 1).is_some_and(letter)
-                    && nodes[..i].iter().any(|n| matches!(n, Numbered::Symbol { index, .. } if is_integral(&self.label(*index))))
+                i > 0 && ((function(i - 1) && !opening(i)) || (function(i) && ordinary(i - 1)))
             })
             .collect();
         // A comma before this node, unless it is a decimal comma between
         // two digits: room after it.
-        let digit = |node: &Numbered| {
-            plain(node).is_some_and(|l| l.len() == 1 && l.as_bytes()[0].is_ascii_digit())
-        };
+        let digit =
+            |i: usize| plain(i).is_some_and(|l| l.len() == 1 && l.as_bytes()[0].is_ascii_digit());
         let after_comma: Vec<bool> = (0..nodes.len())
-            .map(|i| {
-                i > 0
-                    && plain(&nodes[i - 1]).as_deref() == Some(",")
-                    && !(i > 1 && digit(&nodes[i - 2]) && digit(&nodes[i]))
-            })
+            .map(|i| i > 0 && plain(i - 1) == Some(",") && !(i > 1 && digit(i - 2) && digit(i)))
             .collect();
         let mut row: Option<Ink> = None;
         let mut previous_wide = 0.;
@@ -1120,6 +1256,9 @@ impl Layout<'_> {
             };
             if after_comma[i] {
                 gap += COMMA_SPACE * H * scale;
+            }
+            if function_space[i] {
+                gap += FUNCTION_SPACE * H * scale;
             }
             // A matrix keeps clear of its brackets.
             let matrix = matches!(node, Numbered::Matrix { .. });
@@ -1267,22 +1406,35 @@ impl Layout<'_> {
         let strokes = if let Some((_, variants)) = glyphs::large(&label) {
             let variant = self.habit(&label, variants.len());
             self.symbols[index as usize].variant = variant as u8;
-            let (height, axis) = if is_integral(&label) {
-                (INTEGRAL_HEIGHT, -INTEGRAL_AXIS * H)
+            if is_integral(&label) {
+                // From a little over the integrand to a little under it,
+                // at least as tall as a line of letters.
+                let (top, bottom) = self.span.take().unwrap_or((-H * scale, 0.));
+                let top = (top - INTEGRAL_OVER * H * scale).min(-INTEGRAL_TOP * H * scale);
+                let bottom = (bottom + INTEGRAL_UNDER * H * scale).max(INTEGRAL_BOTTOM * H * scale);
+                let stretch = 1. + self.jitter(0.04);
+                let (top, bottom) = (top * stretch, bottom * stretch);
+                // The grid's own top and bottom.
+                let (low, high) = glyphs::strokes(variants[variant])
+                    .iter()
+                    .flatten()
+                    .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+                let unit = (bottom - top) / (high - low);
+                // The integral leans by itself as much as the pen's shear
+                // leaves to reach INTEGRAL_LEAN.
+                let lean =
+                    (INTEGRAL_LEAN - self.options.pen.slant / self.options.pen.width).max(0.);
+                grid_strokes(variants[variant], |x, y| {
+                    let y = top + (y - low) * unit;
+                    let middle = (top + bottom) / 2.;
+                    (x * unit * INTEGRAL_WIDEN - (y - middle) * lean, y)
+                })
             } else {
-                (1.1, AXIS)
-            };
-            // The integral leans by itself as much as the pen's shear leaves
-            // to reach INTEGRAL_LEAN.
-            let lean = if is_integral(&label) {
-                (INTEGRAL_LEAN - self.options.pen.slant / self.options.pen.width).max(0.)
-            } else {
-                0.
-            };
-            grid_strokes(variants[variant], |x, y| {
-                let y = y * K * size * height;
-                (x * K * size * height - y * lean, axis * size + y)
-            })
+                grid_strokes(variants[variant], |x, y| {
+                    let y = y * K * size * 1.1;
+                    (x * K * size * 1.1, AXIS * size + y)
+                })
+            }
         } else if count > 0 {
             // Letters and digits with their own variants keep the cursive
             // form as the last variant.
@@ -1380,8 +1532,35 @@ impl Layout<'_> {
         let small = scale * self.options.script_scale * (1. + self.jitter(0.06));
         let limits = takes_limits(&label);
         let (mut lower, mut upper) = (None, None);
+        let lean = self.options.pen.slant / self.options.pen.width;
+        // The top hook end and the foot end of the last sign, as written: ∬
+        // takes its bounds after both signs, ∮ by its sign, not its ring.
+        let ends = is_integral(&label).then(|| {
+            let height = base.bottom - base.top;
+            let stroke = base
+                .items
+                .iter()
+                .rev()
+                .find(|item| {
+                    let (t, b) = item
+                        .points
+                        .iter()
+                        .fold((f64::MAX, f64::MIN), |(t, b), p| (t.min(p.1), b.max(p.1)));
+                    b - t > 0.5 * height
+                })
+                .or(base.items.last())
+                .expect("the sign has ink");
+            let written = |p: &(f64, f64)| p.0 - p.1 * lean;
+            (
+                written(&stroke.points[0]),
+                written(stroke.points.last().expect("the sign has ink")),
+            )
+        });
         if let Some(row) = sub {
-            let mut ink = self.row(row, small)?;
+            self.script += 1;
+            let ink = self.row(row, small);
+            self.script -= 1;
+            let mut ink = ink?;
             if limits {
                 let centre = (base.x0 + base.x1) / 2.;
                 ink.translate(
@@ -1389,21 +1568,12 @@ impl Layout<'_> {
                     base.bottom + 0.2 * H * scale - ink.top,
                 );
             } else if is_integral(&label) {
-                // Just right of the foot end of the stroke.
-                // Under the foot, starting just right of the foot end.
-                // The last sign's foot: ∬ takes its bounds after both.
-                let foot = *base
-                    .items
-                    .last()
-                    .expect("the sign has ink")
-                    .points
-                    .last()
-                    .expect("the sign has ink");
-                let top =
-                    base.bottom + INTEGRAL_LOWER_CLEAR * H * scale + self.jitter(0.04 * H * scale);
-                let middle = top + (ink.bottom - ink.top) / 2.;
-                let x = foot.0 + INTEGRAL_LOWER_X * H * scale + self.unlean(middle - foot.1);
-                ink.translate(x - ink.x0, top - ink.top);
+                // Just below the foot, slightly right of it.
+                let foot = ends.expect("an integral").1;
+                let top = base.bottom + (INTEGRAL_BOUND_CLEAR + self.jitter(0.04)) * H * scale;
+                ink.translate(0., top - ink.top);
+                let x = foot + (INTEGRAL_LOWER_X + self.jitter(0.05)) * H * scale;
+                ink.translate(x - ink.written(lean).0, 0.);
             } else {
                 let x = base.x1 + SUB_GAP * H * scale;
                 let baseline = SUB_DROP * H * scale
@@ -1431,7 +1601,10 @@ impl Layout<'_> {
             ink.translate(x - ink.written(lean).0, dy);
             upper = Some(ink);
         } else if let Some(row) = sup {
-            let mut ink = self.row(row, small)?;
+            self.script += 1;
+            let ink = self.row(row, small);
+            self.script -= 1;
+            let mut ink = ink?;
             if limits {
                 let centre = (base.x0 + base.x1) / 2.;
                 ink.translate(
@@ -1439,11 +1612,12 @@ impl Layout<'_> {
                     base.top - 0.2 * H * scale - ink.bottom,
                 );
             } else if is_integral(&label) {
-                // Just right of the top hook end of the stroke.
-                let hook = base.items.last().expect("the sign has ink").points[0];
-                let y = hook.1 - INTEGRAL_UPPER_RISE * H * scale + self.jitter(0.05 * H * scale);
-                let x = hook.0 + INTEGRAL_UPPER_X * H * scale + self.unlean(y - hook.1);
-                ink.translate(x - ink.x0, y - (ink.top + ink.bottom) / 2.);
+                // Just above the top hook, slightly right of its end.
+                let hook = ends.expect("an integral").0;
+                let bottom = base.top - (INTEGRAL_BOUND_CLEAR + self.jitter(0.04)) * H * scale;
+                ink.translate(0., bottom - ink.bottom);
+                let x = hook + (INTEGRAL_UPPER_X + self.jitter(0.05)) * H * scale;
+                ink.translate(x - ink.written(lean).0, 0.);
             } else {
                 let x = base.x1 + SUP_GAP * H * scale;
                 let top = base.top.min(-H * scale);
@@ -1563,14 +1737,20 @@ impl Layout<'_> {
         denominator: &[Numbered],
         scale: f64,
     ) -> Result<Ink, FormulaError> {
-        let inner = scale * (0.85 + self.jitter(0.05));
+        // In a script or a bound, smaller again and closer to the bar.
+        let (shrink, gap) = if self.script > 0 {
+            (SCRIPT_FRACTION, SCRIPT_FRACTION_GAP)
+        } else {
+            (0.85, 1.)
+        };
+        let inner = scale * (shrink + self.jitter(0.05));
         let mut top = self.row(numerator, inner)?;
         let mut bottom = self.row(denominator, inner)?;
         let width = top.width().max(bottom.width())
             + FRACTION_OVERHANG * H * scale
             + self.jitter(0.08 * H * scale);
         let axis = AXIS * scale;
-        let gap = FRACTION_GAP * H * scale;
+        let gap = FRACTION_GAP * gap * H * scale;
         let (top_dy, bottom_dy) = (axis - gap - top.bottom, axis + gap - bottom.top);
         // The pen's shear (`x * width - y * slant`) moves ink right the
         // higher it lies: place each part so that, once written, the middle
