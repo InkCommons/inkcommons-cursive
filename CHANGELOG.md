@@ -6,6 +6,8 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod�
 
 ### Added
 
+- **Units and calculations in French text.** All ten hands write raised ² and ³, ±, ÷, both forms of the inequalities ≤ ≥ ⩽ ⩾ and the micro sign µ.
+
 - **Descending 9 in formulas.** With seeded ductus, a formula writes its 9s either with the cursive form, on the baseline, or with the descending 9 of French handwriting: the loop at digit height, drawn anticlockwise from its top right, then the stem below the baseline, about as deep as the tail of g or y, ending in a small curl to the left. The truth label stays `9`, and one formula keeps one form. The cursive form stays variant 0, so `Ductus::Default` output is unchanged, as is every formula without a 9. With seeded ductus, about half the seeds of a formula with a 9 now draw the descending form.
 - **Font metadata.** `FontParams::metadata` sets the designer, manufacturer, URLs, vendor ID, version, description, unique ID and `head` dates of generated fonts, from Rust, the settings query, `make_font` flags, Python `build_font` and the WebAssembly generator. A provided copyright notice follows the base notice unless `copyright_mode=replace`. Fonts built without metadata are unchanged byte for byte.
 

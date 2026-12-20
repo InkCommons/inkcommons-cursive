@@ -23,7 +23,7 @@ fn profile(xml: &str) -> Value {
 
 #[test]
 fn round_trip_channels_ids_and_character_ranges() {
-    let text = "éitaxe à l’été !";
+    let text = "éitaxe à l’été ! 3,2 ± 0,1 µm ² ³ ÷ ≤ ≥ ⩽ ⩾";
     for hand in FrenchHand::ALL {
         let points =
             layout_french_hand(text, 7, &hand.pen(), &FrenchStyle::default(), hand).unwrap();

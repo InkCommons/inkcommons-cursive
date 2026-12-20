@@ -188,6 +188,7 @@ Each call accepts a single line of up to 128 Unicode scalar values. All ten hand
 - The joined letters `œ Œ æ Æ`, each drawn as a single letter.
 - Ordinary, non-breaking, narrow non-breaking and thin spaces.
 - Printable ASCII, including digits and punctuation, plus French quotation marks, apostrophes, dashes, ellipses and symbols such as `€ ° ×`.
+- Inline units and calculations with `² ³ ± ÷ ≤ ≥ ⩽ ⩾ µ`. For example, `3,2 ± 0,1 µm` and `a²+b²=c²` keep one source index per symbol.
 
 Precomposed and decomposed French accents follow the same path. A decomposed letter uses the index of its base character. Unsupported characters, empty input and lines over the limit raise errors. Use the page API for multiline text.
 

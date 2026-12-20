@@ -622,7 +622,8 @@ pub(crate) fn plan_with_advance(
             prev = None;
             continue;
         }
-        let next = chars.peek().map(|&(_, ch)| ch);
+        // The micro sign is lowercase in Unicode but starts a detached unit.
+        let next = chars.peek().map(|&(_, ch)| ch).filter(|&ch| ch != 'µ');
         let terminal = next.is_none_or(|n| !n.is_lowercase());
         // Decide lifts on the outgoing side so mark scheduling and the
         // next letter's entry always agree, even across a pen-up move.
