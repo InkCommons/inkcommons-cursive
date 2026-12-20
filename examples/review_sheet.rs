@@ -233,10 +233,49 @@ const SHEET: &[(&str, &[&str])] = &[
             "\\mathrm{abs}(x)",
         ],
     ),
+    (
+        "Logic and sets",
+        &[
+            "A\\Rightarrow B",
+            "P\\Leftarrow Q",
+            "a=b\\Leftrightarrow b=a",
+            "x\\leftarrow 0",
+            "f:x\\mapsto x^2",
+            "u\\leftrightarrow v",
+            "\\forall x\\in E",
+            "\\exists n\\in\\mathbb{N}",
+            "\\nexists x",
+            "\\neg p\\vee q",
+            "x\\notin A",
+            "E\\ni x",
+            "A\\cup B",
+            "A\\cap B",
+            "A\\subset B",
+            "A\\subseteq E",
+            "\\complement_E A",
+            "A\\cap B=\\emptyset",
+        ],
+    ),
+    (
+        "Calculus and functions",
+        &[
+            "\\frac{\\partial f}{\\partial x}",
+            "\\frac{\\partial^2 f}{\\partial x\\partial y}",
+            "\\iint_D f(x,y)\\,dx\\,dy",
+            "\\iiint_V f\\,dV",
+            "\\arcsin x",
+            "\\arccos\\left(\\frac{1}{2}\\right)",
+            "\\arctan x",
+            "\\sin^{-1}x",
+            "\\cosh x",
+            "\\lim_{x\\to\\infty}\\frac{1}{x}=0",
+            "\\lim_{n\\to+\\infty}u_n",
+        ],
+    ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
 /// starts, its number and an arrow along it.
-const DUCTUS: &[&str] = &["Greek variants"];
+const DUCTUS: &[&str] = &["Greek variants", "Logic and sets"];
 
 fn formulas() -> Vec<(&'static str, &'static str)> {
     SHEET
@@ -389,13 +428,40 @@ fn escape(text: &str) -> String {
 fn token(label: &str) -> String {
     let symbol = |s: &str| format!("<mo>{s}</mo>");
     match label {
-        "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" => {
+        "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\arcsin" | "\\arccos"
+        | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" => {
             format!("<mi>{}</mi><mo>&#x2061;</mo>", &label[1..])
         }
         "\\lim" => "<mo movablelimits=\"true\">lim</mo>".into(),
         "\\sum" => symbol("∑"),
         "\\prod" => symbol("∏"),
         "\\int" => symbol("∫"),
+        "\\iint" => symbol("∬"),
+        "\\iiint" => symbol("∭"),
+        "\\Rightarrow" => symbol("⇒"),
+        "\\Leftarrow" => symbol("⇐"),
+        "\\Leftrightarrow" => symbol("⇔"),
+        "\\leftarrow" => symbol("←"),
+        "\\leftrightarrow" => symbol("↔"),
+        "\\mapsto" => symbol("↦"),
+        "\\exists" => symbol("∃"),
+        "\\nexists" => symbol("∄"),
+        "\\forall" => symbol("∀"),
+        "\\neg" => symbol("¬"),
+        "\\in" => symbol("∈"),
+        "\\notin" => symbol("∉"),
+        "\\ni" => symbol("∋"),
+        "\\notni" => symbol("∌"),
+        "\\cup" => symbol("∪"),
+        "\\cap" => symbol("∩"),
+        "\\vee" => symbol("∨"),
+        "\\subset" => symbol("⊂"),
+        "\\supset" => symbol("⊃"),
+        "\\subseteq" => symbol("⊆"),
+        "\\supseteq" => symbol("⊇"),
+        "\\complement" => symbol("∁"),
+        "\\emptyset" => "<mi>∅</mi>".into(),
+        "\\partial" => "<mi>∂</mi>".into(),
         "-" => symbol("−"),
         "\\pm" => symbol("±"),
         "\\times" => symbol("×"),

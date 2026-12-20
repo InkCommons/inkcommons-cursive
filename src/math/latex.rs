@@ -74,6 +74,22 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
         // `\doubleprime` and ″ (‴) are two (three) primes. After `^` or `_`
         // they are the script's one argument, so they become a group:
         // `f^\doubleprime` reads as `f^{\prime\prime}`.
+        // `\not\in` is ∉, `\not\ni` ∌, `\not\exists` ∄, `\not=` ≠.
+        if let Some((_, Token::Command(not))) = out.last() {
+            if not == "not" {
+                let negated = match &token {
+                    Token::Command(name) if name == "in" => Some("notin"),
+                    Token::Command(name) if name == "ni" || name == "owns" => Some("notni"),
+                    Token::Command(name) if name == "exists" => Some("nexists"),
+                    Token::Char('=') => Some("neq"),
+                    _ => None,
+                };
+                if let Some(negated) = negated {
+                    out.last_mut().expect("checked").1 = Token::Command(negated.into());
+                    continue;
+                }
+            }
+        }
         let primes = match &token {
             Token::Command(name) if name == "doubleprime" => 2,
             Token::Char('″') => 2,
@@ -168,6 +184,32 @@ fn label(token: &Token) -> Option<String> {
                 '⊥' => "\\perp".to_string(),
                 '‖' => return Some("\\Vert".into()),
                 '′' => "'".to_string(),
+                '⇒' => "\\Rightarrow".to_string(),
+                '⇐' => "\\Leftarrow".to_string(),
+                '⇔' => "\\Leftrightarrow".to_string(),
+                '←' => "\\leftarrow".to_string(),
+                '↔' => "\\leftrightarrow".to_string(),
+                '↦' => "\\mapsto".to_string(),
+                '∃' => "\\exists".to_string(),
+                '∄' => "\\nexists".to_string(),
+                '∀' => "\\forall".to_string(),
+                '¬' => "\\neg".to_string(),
+                '∈' => "\\in".to_string(),
+                '∉' => "\\notin".to_string(),
+                '∋' => "\\ni".to_string(),
+                '∌' => "\\notni".to_string(),
+                '∪' => "\\cup".to_string(),
+                '∩' => "\\cap".to_string(),
+                '∨' => "\\vee".to_string(),
+                '⊂' => "\\subset".to_string(),
+                '⊃' => "\\supset".to_string(),
+                '⊆' => "\\subseteq".to_string(),
+                '⊇' => "\\supseteq".to_string(),
+                '∁' => "\\complement".to_string(),
+                '∅' => "\\emptyset".to_string(),
+                '∂' => "\\partial".to_string(),
+                '∬' => "\\iint".to_string(),
+                '∭' => "\\iiint".to_string(),
                 c => c.to_string(),
             };
             return formula_forms().any(|l| l == text).then_some(text);
@@ -181,7 +223,7 @@ fn label(token: &Token) -> Option<String> {
         "ne" | "neq" => "neq",
         "lt" => return Some("<".into()),
         "gt" => return Some(">".into()),
-        "rightarrow" | "longrightarrow" => "to",
+        "rightarrow" | "longrightarrow" | "rarr" => "to",
         "lbrace" | "{" => return Some("\\{".into()),
         "rbrace" | "}" => return Some("\\}".into()),
         "vert" | "mid" | "lvert" | "rvert" => return Some("|".into()),
@@ -194,6 +236,16 @@ fn label(token: &Token) -> Option<String> {
         "ast" | "star" => "ast",
         "colon" => return Some(":".into()),
         "land" => "wedge",
+        "lor" => "vee",
+        "implies" | "Longrightarrow" | "rArr" | "Rarr" => "Rightarrow",
+        "impliedby" | "Longleftarrow" | "lArr" | "Larr" => "Leftarrow",
+        "iff" | "Longleftrightarrow" | "lrArr" | "Harr" | "Lrarr" => "Leftrightarrow",
+        "gets" | "longleftarrow" | "larr" => "leftarrow",
+        "longleftrightarrow" | "harr" | "lrarr" => "leftrightarrow",
+        "longmapsto" => "mapsto",
+        "lnot" => "neg",
+        "owns" => "ni",
+        "varnothing" => "emptyset",
         // `\|` and `\Vert`: a norm bar, opening or closing by its place.
         "|" | "Vert" => return Some("\\Vert".into()),
         "exponentialE" => return Some("e".into()),

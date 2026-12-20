@@ -80,6 +80,75 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
             14.,
             &["7 5 c 4 0 0 1 0 5 c 0 9 4 10 7 5 c 10 0 14 1 14 5 c 14 9 10 10 7 5"],
         ),
+        // Logic arrows: the two bars, then the head; ⇐ and ⇔ start with
+        // the left head, so the pen still moves to the right.
+        "\\Rightarrow" => (
+            13.,
+            &[
+                "0 3 11 3;0 7 11 7;8.5 0 13 5 8.5 10",
+                "8.5 0 13 5 8.5 10;0 3 11 3;0 7 11 7",
+            ],
+        ),
+        "\\Leftarrow" => (13., &["4.5 0 0 5 4.5 10;2 3 13 3;2 7 13 7"]),
+        "\\Leftrightarrow" => (
+            16.,
+            &["4.5 0 0 5 4.5 10;2 3 14 3;2 7 14 7;11.5 0 16 5 11.5 10"],
+        ),
+        "\\leftarrow" => (12., &["4 2 0 5 4 8;0 5 12 5"]),
+        "\\leftrightarrow" => (14., &["4 2 0 5 4 8;0 5 14 5;10 2 14 5 10 8"]),
+        "\\mapsto" => (12., &["0 2 0 8;0 5 12 5;8 2 12 5 8 8"]),
+        // Quantifiers as tall as capitals: ∃ in one stroke and its middle
+        // bar, ∀ down and up, then its bar.
+        "\\exists" => (
+            9.,
+            &[
+                "0 -10 9 -10 9 10 0 10;1 0 9 0",
+                "9 -10 9 10;0 -10 9 -10;1 0 9 0;0 10 9 10",
+            ],
+        ),
+        "\\nexists" => (9., &["0 -10 9 -10 9 10 0 10;1 0 9 0;1 12 8 -10"]),
+        "\\forall" => (10., &["0 -10 5 10 10 -10;2 -2 8 -2"]),
+        "\\neg" => (9., &["0 3 9 3 9 7"]),
+        // ∈ with flat ends and a bar to its opening, wider and squarer than
+        // the letter ε; ∋ its mirror. The slash of ∉ is written last.
+        "\\in" => (10., &["10 -1 5.5 -1 c 0 -1 0 11 5.5 11 10 11;1 5 9 5"]),
+        "\\notin" => (
+            10.,
+            &["10 -1 5.5 -1 c 0 -1 0 11 5.5 11 10 11;1 5 9 5;2.5 13.5 7.5 -3.5"],
+        ),
+        "\\ni" => (10., &["0 -1 4.5 -1 c 10 -1 10 11 4.5 11 0 11;1 5 9 5"]),
+        "\\notni" => (
+            10.,
+            &["0 -1 4.5 -1 c 10 -1 10 11 4.5 11 0 11;1 5 9 5;2.5 13.5 7.5 -3.5"],
+        ),
+        "\\cup" => (11., &["0 -2 0 5 c 0 12 11 12 11 5 11 -2"]),
+        "\\cap" => (11., &["0 11 0 4 c 0 -3 11 -3 11 4 11 11"]),
+        "\\vee" => (9., &["0 1 4.5 10 9 1"]),
+        "\\subset" => (
+            11.,
+            &["11 -1.5 5.5 -1.5 c -1 -1.5 -1 11.5 5.5 11.5 11 11.5"],
+        ),
+        "\\supset" => (11., &["0 -1.5 5.5 -1.5 c 12 -1.5 12 11.5 5.5 11.5 0 11.5"]),
+        "\\subseteq" => (
+            11.,
+            &["11 -3.5 5.5 -3.5 c -1 -3.5 -1 8 5.5 8 11 8;0 11.5 11 11.5"],
+        ),
+        "\\supseteq" => (
+            11.,
+            &["0 -3.5 5.5 -3.5 c 12 -3.5 12 8 5.5 8 0 8;0 11.5 11 11.5"],
+        ),
+        // ∁: a capital C with a short upright at each end, in one stroke.
+        "\\complement" => (9., &["9 -6 9 -9 c 4 -11 0 -8 0 0 c 0 8 4 11 9 9 9 6"]),
+        // ∅: a digit-high oval, then the slash from the top right.
+        "\\emptyset" => (
+            10.,
+            &["5 -9 c -1 -9 -1 10 5 10 c 11 10 11 -9 5 -9;10 -10 0 12"],
+        ),
+        // ∂: from the top hook down the back into the bowl.
+        "\\partial" => (
+            9.,
+            &["1 -8 c 3 -11 9 -10 9 -1 c 9 7 6 10 4 10 c 0.5 10 0 3 4 2 c 6.5 1.5 8.5 3 9 4"],
+        ),
         // Greek, adapted from the writing-system tables.
         "\\alpha" => (11., &["10 0 c 7 11 0 13 1 5 c 2 -3 7 0 8 5 q 9 10 11 9"]),
         "\\beta" => (9., &["1 15 q 0 4 1 0 c 2 -9 12 -4 5 1 c 14 0 9 14 2 8"]),
@@ -203,6 +272,15 @@ pub(super) fn large(label: &str) -> Option<(f64, &'static [Path])> {
             ],
         ),
         "\\int" => (8., &["8 -8 c 7 -11 4 -10 4 -4 4 4 c 4 10 1 11 0 8"]),
+        // ∬ and ∭: the signs side by side, each in one stroke.
+        "\\iint" => (
+            13.,
+            &["8 -8 c 7 -11 4 -10 4 -4 4 4 c 4 10 1 11 0 8;13 -8 c 12 -11 9 -10 9 -4 9 4 c 9 10 6 11 5 8"],
+        ),
+        "\\iiint" => (
+            18.,
+            &["8 -8 c 7 -11 4 -10 4 -4 4 4 c 4 10 1 11 0 8;13 -8 c 12 -11 9 -10 9 -4 9 4 c 9 10 6 11 5 8;18 -8 c 17 -11 14 -10 14 -4 14 4 c 14 10 11 11 10 8"],
+        ),
         _ => return None,
     })
 }
@@ -211,7 +289,8 @@ pub(super) fn large(label: &str) -> Option<(f64, &'static [Path])> {
 /// simple punctuation.
 pub(super) fn cursive(label: &str) -> Option<&str> {
     match label {
-        "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\lim" => Some(&label[1..]),
+        "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\lim" | "\\arcsin"
+        | "\\arccos" | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" => Some(&label[1..]),
         "/" | "!" | "," | "." | ";" => Some(label),
         _ if label.len() == 1 && label.as_bytes()[0].is_ascii_alphanumeric() => Some(label),
         _ => None,

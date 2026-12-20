@@ -1172,3 +1172,138 @@ fn vector_notation_reads_and_keeps_the_v1_vocabulary() {
         "\\vec { e } _ { x }"
     );
 }
+
+#[test]
+fn logic_sets_and_calculus_read_and_keep_the_v1_vocabulary() {
+    let labels = |latex: &str| -> Vec<String> {
+        layout_formula_latex(latex, 1, &FormulaOptions::default())
+            .unwrap()
+            .symbols
+            .into_iter()
+            .map(|s| s.label)
+            .collect()
+    };
+    for form in [
+        "\\Rightarrow",
+        "\\Leftarrow",
+        "\\Leftrightarrow",
+        "\\leftarrow",
+        "\\leftrightarrow",
+        "\\mapsto",
+        "\\exists",
+        "\\nexists",
+        "\\forall",
+        "\\neg",
+        "\\in",
+        "\\notin",
+        "\\ni",
+        "\\notni",
+        "\\cup",
+        "\\cap",
+        "\\vee",
+        "\\subset",
+        "\\supset",
+        "\\subseteq",
+        "\\supseteq",
+        "\\complement",
+        "\\emptyset",
+        "\\partial",
+        "\\iint",
+        "\\iiint",
+        "\\arcsin",
+        "\\arccos",
+        "\\arctan",
+        "\\sinh",
+        "\\cosh",
+        "\\tanh",
+        "\\cot",
+    ] {
+        assert!(formula_forms().any(|l| l == form), "{form}");
+        assert!(!formula_labels().any(|l| l == form), "{form} is not in v1");
+        assert_eq!(formula_truth(form), form);
+        for options in pens() {
+            for seed in 0..4 {
+                let gesture = layout_formula_latex(&format!("a{form} b"), seed, &options)
+                    .unwrap_or_else(|e| panic!("{form}: {e:?}"));
+                check_strokes(&gesture);
+            }
+        }
+    }
+    // Synonyms and characters read as the one form.
+    for (source, form) in [
+        ("p\\implies q", "\\Rightarrow"),
+        ("p⇒q", "\\Rightarrow"),
+        ("p\\iff q", "\\Leftrightarrow"),
+        ("p\\impliedby q", "\\Leftarrow"),
+        ("x\\gets y", "\\leftarrow"),
+        ("p\\lor q", "\\vee"),
+        ("p∨q", "\\vee"),
+        ("x\\not\\in A", "\\notin"),
+        ("x∉A", "\\notin"),
+        ("A\\owns x", "\\ni"),
+        ("A\\not\\ni x", "\\notni"),
+        ("A∪B", "\\cup"),
+        ("A⊆B", "\\subseteq"),
+    ] {
+        assert_eq!(labels(source)[1], form, "{source}");
+    }
+    assert_eq!(labels("\\not\\exists x"), ["\\nexists", "x"]);
+    assert_eq!(labels("\\lnot p"), ["\\neg", "p"]);
+    assert_eq!(labels("\\varnothing"), ["\\emptyset"]);
+    assert_eq!(labels("x\\not=y"), ["x", "\\neq", "y"]);
+    assert!(parse_formula_latex("A\\not\\subset B").is_err());
+}
+
+#[test]
+fn set_relations_stand_taller_than_letters() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for form in ["\\in", "\\subset", "\\cup", "\\cap"] {
+            let gesture = layout_formula_latex(&format!("u{form} u"), 2, &options).unwrap();
+            let letter = bounds(&gesture, 0);
+            let symbol = bounds(&gesture, 1);
+            assert!(
+                symbol.3 - symbol.2 > 1.1 * (letter.3 - letter.2),
+                "{form}: {:?} {:?}",
+                symbol,
+                letter
+            );
+            assert!(symbol.2 < -1.05 * h, "{form} rises above the x-height");
+        }
+    }
+}
+
+#[test]
+fn double_integrals_take_their_bounds_after_the_last_sign() {
+    for options in pens() {
+        for seed in 0..6 {
+            let gesture = layout_formula_latex("\\iint_D f\\,dx\\,dy", seed, &options).unwrap();
+            let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+            assert_eq!(labels[..3], ["\\iint", "D", "f"]);
+            let sign = bounds(&gesture, 0);
+            let bound = bounds(&gesture, 1);
+            // Under the second sign, right of the first one's foot.
+            assert!(
+                bound.0 > sign.0 + 0.3 * (sign.1 - sign.0),
+                "seed {seed}: {bound:?} {sign:?}"
+            );
+            assert!(bound.2 > 0., "seed {seed}");
+            // The integrand starts after the bound.
+            assert!(bounds(&gesture, 2).0 > bound.1, "seed {seed}");
+            // A d before its variable.
+            let d = labels.iter().position(|&l| l == "d").unwrap();
+            assert_eq!(labels[d + 1], "x");
+        }
+    }
+}
+
+#[test]
+fn limits_go_under_lim() {
+    for options in pens() {
+        let gesture = layout_formula_latex("\\lim_{x\\to\\infty}f(x)", 3, &options).unwrap();
+        let lim = bounds(&gesture, 0);
+        let x = bounds(&gesture, 1);
+        assert!(x.2 > lim.3 - 0.2 * FORMULA_X_HEIGHT, "below lim");
+        assert!(x.0 > lim.0 - 0.5 * FORMULA_X_HEIGHT && x.0 < lim.1);
+    }
+}
