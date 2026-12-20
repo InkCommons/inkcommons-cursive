@@ -419,7 +419,6 @@ const FORMS: &[&str] = &[
     "\\setminus",
     "\\Colon",
     "\\nabla",
-    "\\Kappa",
     "\\oint",
     "\\sec",
     "\\csc",
@@ -439,6 +438,7 @@ const FORMS: &[&str] = &[
     "\\napprox",
     "\\nRightarrow",
     "\\nLeftrightarrow",
+    "Ɛ",
 ];
 
 /// Every label the layout accepts in a tree: `formula_labels` and the
@@ -457,6 +457,8 @@ pub fn formula_truth(form: &str) -> &str {
         "\\varpi" => "\\pi",
         "\\varrho" => "\\rho",
         "\\varsigma" => "\\sigma",
+        // ο is an o, written round and on its own.
+        "\\omicron" => "o",
         other => other,
     }
 }
@@ -1272,6 +1274,7 @@ impl Layout<'_> {
                                 | "\\emptyset"
                                 | "\\partial"
                                 | "\\nabla"
+                                | "Ɛ"
                         )
                         || label.starts_with("\\mathbb");
                     if capital || (label.len() == 1 && label.as_bytes()[0].is_ascii_digit()) {

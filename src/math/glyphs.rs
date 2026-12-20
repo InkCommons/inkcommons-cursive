@@ -189,8 +189,12 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
         "\\Colon" => (8., &["1.5 3 1.5 3.8;1.5 9 1.5 9.8;6.5 3 6.5 3.8;6.5 9 6.5 9.8"]),
         // ∇: an upside-down triangle in one stroke, as tall as a capital.
         "\\nabla" => (12., &["0 -10 12 -10 6 10 0 -10"]),
-        // Κ: the upright capital K of the Greek alphabet, not the cursive one.
-        "\\Kappa" => (11., &["1 -10 1 10;11 -10 1 2;4 -1 11 10"]),
+        // Ɛ, the Latin capital open E of the formula editor: a tall ε in one
+        // stroke from its top right.
+        "Ɛ" => (
+            10.,
+            &["10 -8 c 6 -12 0 -10 0 -5 c 0 -1 3 0 7 0 c 2 0 -1 1 -1 5 c -1 10 5 12 10 8"],
+        ),
         // Greek, adapted from the writing-system tables.
         "\\alpha" => (11., &["10 0 c 7 11 0 13 1 5 c 2 -3 7 0 8 5 q 9 10 11 9"]),
         "\\beta" => (9., &["1 15 q 0 4 1 0 c 2 -9 12 -4 5 1 c 14 0 9 14 2 8"]),

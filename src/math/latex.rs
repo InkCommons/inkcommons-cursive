@@ -70,7 +70,38 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
                     };
                     name.push(next);
                 }
-                Token::Command(name)
+                if name == "char" {
+                    // `\char"0391` or `\char913`: the character itself.
+                    let hex = chars.peek().is_some_and(|&(_, c)| c == '"');
+                    if hex {
+                        chars.next();
+                    }
+                    let mut digits = String::new();
+                    while let Some(&(_, c)) = chars.peek() {
+                        let digit = if hex {
+                            c.is_ascii_hexdigit()
+                        } else {
+                            c.is_ascii_digit()
+                        };
+                        if !digit || digits.len() >= 8 {
+                            break;
+                        }
+                        digits.push(c);
+                        chars.next();
+                    }
+                    let code = u32::from_str_radix(&digits, if hex { 16 } else { 10 }).ok();
+                    match code.and_then(char::from_u32) {
+                        Some(c) => Token::Char(c),
+                        None => {
+                            return Err(LatexError::Unsupported {
+                                at,
+                                token: "\\char".into(),
+                            })
+                        }
+                    }
+                } else {
+                    Token::Command(name)
+                }
             }
             c => Token::Char(c),
         };
@@ -202,6 +233,41 @@ fn label(token: &Token) -> Option<String> {
                 '∧' => "\\wedge".to_string(),
                 '⊥' => "\\perp".to_string(),
                 '‖' => return Some("\\Vert".into()),
+                // Greek capitals drawn like Latin ones are Latin capitals, as
+                // the recogniser reads them.
+                'Α' => "A".to_string(),
+                'Β' => "B".to_string(),
+                'Ε' => "E".to_string(),
+                'Ζ' => "Z".to_string(),
+                'Η' => "H".to_string(),
+                'Ι' => "I".to_string(),
+                'Κ' => "K".to_string(),
+                'Μ' => "M".to_string(),
+                'Ν' => "N".to_string(),
+                'Ο' => "O".to_string(),
+                'Ρ' => "P".to_string(),
+                'Τ' => "T".to_string(),
+                'Χ' => "X".to_string(),
+                c @ ('α'..='ω'
+                | 'Γ'
+                | 'Δ'
+                | 'Θ'
+                | 'Λ'
+                | 'Ξ'
+                | 'Π'
+                | 'Σ'
+                | 'Υ'
+                | 'Φ'
+                | 'Ψ'
+                | 'Ω'
+                | 'ϑ'
+                | 'ϕ'
+                | 'ϖ'
+                | 'ϰ'
+                | 'ϱ'
+                | 'ϵ') => {
+                    return greek(*c).filter(|l| formula_forms().any(|f| f == l));
+                }
                 '′' => "'".to_string(),
                 '⇒' => "\\Rightarrow".to_string(),
                 '⇐' => "\\Leftarrow".to_string(),
@@ -287,6 +353,19 @@ fn label(token: &Token) -> Option<String> {
         "owns" => "ni",
         "varnothing" => "emptyset",
         "varUpsilon" => "Upsilon",
+        "Alpha" => return Some("A".into()),
+        "Beta" => return Some("B".into()),
+        "Epsilon" => return Some("E".into()),
+        "Zeta" => return Some("Z".into()),
+        "Eta" => return Some("H".into()),
+        "Iota" => return Some("I".into()),
+        "Kappa" => return Some("K".into()),
+        "Mu" => return Some("M".into()),
+        "Nu" => return Some("N".into()),
+        "Omicron" => return Some("O".into()),
+        "Rho" => return Some("P".into()),
+        "Tau" => return Some("T".into()),
+        "Chi" => return Some("X".into()),
         "smallsetminus" => "setminus",
         "nleqslant" | "nle" => "nleq",
         "ngeqslant" | "nge" => "ngeq",
@@ -299,6 +378,57 @@ fn label(token: &Token) -> Option<String> {
     };
     let text = format!("\\{canonical}");
     (text != "\\sqrt" && formula_forms().any(|l| l == text)).then_some(text)
+}
+
+/// The command of a Greek letter written as its character: ε is the
+/// `\varepsilon` form and ϵ `\epsilon`, φ `\varphi` and ϕ `\phi`.
+fn greek(c: char) -> Option<String> {
+    let name = match c {
+        'α' => "alpha",
+        'β' => "beta",
+        'γ' => "gamma",
+        'δ' => "delta",
+        'ϵ' => "epsilon",
+        'ε' => "varepsilon",
+        'ζ' => "zeta",
+        'η' => "eta",
+        'θ' => "theta",
+        'ϑ' => "vartheta",
+        'ι' => "iota",
+        'κ' => "kappa",
+        'ϰ' => "varkappa",
+        'λ' => "lambda",
+        'μ' => "mu",
+        'ν' => "nu",
+        'ξ' => "xi",
+        'ο' => "omicron",
+        'π' => "pi",
+        'ϖ' => "varpi",
+        'ρ' => "rho",
+        'ϱ' => "varrho",
+        'σ' => "sigma",
+        'ς' => "varsigma",
+        'τ' => "tau",
+        'υ' => "upsilon",
+        'ϕ' => "phi",
+        'φ' => "varphi",
+        'χ' => "chi",
+        'ψ' => "psi",
+        'ω' => "omega",
+        'Γ' => "Gamma",
+        'Δ' => "Delta",
+        'Θ' => "Theta",
+        'Λ' => "Lambda",
+        'Ξ' => "Xi",
+        'Π' => "Pi",
+        'Σ' => "Sigma",
+        'Υ' => "Upsilon",
+        'Φ' => "Phi",
+        'Ψ' => "Psi",
+        'Ω' => "Omega",
+        _ => return None,
+    };
+    Some(format!("\\{name}"))
 }
 
 struct Parser {

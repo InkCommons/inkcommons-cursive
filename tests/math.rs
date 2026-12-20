@@ -1255,6 +1255,39 @@ fn logic_sets_and_calculus_read_and_keep_the_v1_vocabulary() {
 }
 
 #[test]
+fn the_editor_spellings_read_as_the_recogniser_reads_them() {
+    let labels = |latex: &str| -> Vec<String> {
+        layout_formula_latex(latex, 1, &FormulaOptions::default())
+            .unwrap()
+            .symbols
+            .into_iter()
+            .map(|s| s.label)
+            .collect()
+    };
+    // Greek capitals drawn like Latin ones are Latin capitals.
+    assert_eq!(
+        labels("\\char\"0391+\\char\"03A1+\\char913"),
+        ["A", "+", "P", "+", "A"]
+    );
+    assert_eq!(labels("\\Kappa\\Alpha\\Rho\\Chi"), ["K", "A", "P", "X"]);
+    assert_eq!(labels("ΚΑ"), ["K", "A"]);
+    // The others are their letters, by command, character or code.
+    assert_eq!(labels("\\char\"03B1"), ["\\alpha"]);
+    assert_eq!(labels("\\char\"03A9"), ["\\Omega"]);
+    assert_eq!(labels("αβΓ"), ["\\alpha", "\\beta", "\\Gamma"]);
+    // ε and φ are the variant forms, labelled as their v1 letters.
+    assert_eq!(labels("εφ"), ["\\epsilon", "\\phi"]);
+    // ο is an o, written round and on its own.
+    assert_eq!(labels("\\omicron"), ["o"]);
+    assert_eq!(formula_truth("\\omicron"), "o");
+    // Ɛ, the editor's Latin capital open E.
+    assert_eq!(labels("\\char\"0190"), ["Ɛ"]);
+    assert!(!formula_labels().any(|l| l == "Ɛ"));
+    assert_eq!(formula_latex(&parse_formula_latex("Ɛ").unwrap()), "Ɛ");
+    assert!(parse_formula_latex("\\char\"2603").is_err());
+}
+
+#[test]
 fn set_relations_stand_taller_than_letters() {
     let h = FORMULA_X_HEIGHT;
     for options in pens() {
@@ -1321,7 +1354,6 @@ fn the_rest_of_the_greek_alphabet_is_written() {
         "\\xi",
         "\\upsilon",
         "\\chi",
-        "\\omicron",
         "\\Xi",
         "\\Upsilon",
     ] {
@@ -1457,7 +1489,6 @@ fn number_sets_marks_and_negations_read_and_keep_the_v1_vocabulary() {
         "\\setminus",
         "\\Colon",
         "\\nabla",
-        "\\Kappa",
         "\\oint",
         "\\sec",
         "\\csc",
