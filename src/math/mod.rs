@@ -115,6 +115,16 @@ const DELIMITER_PAD: f64 = 0.15;
 const STEP: f64 = 0.008;
 const MAX_SYMBOLS: usize = 512;
 const MAX_DEPTH: usize = 16;
+/// Cells of a matrix at most.
+const MAX_CELLS: usize = 64;
+/// Space between the rows of a matrix, ink to ink, and between its
+/// columns, in x-heights.
+const MATRIX_ROW_GAP: f64 = 0.6;
+const MATRIX_COLUMN_GAP: f64 = 1.6;
+/// Baseline to baseline of a matrix's rows at least, in x-heights.
+const MATRIX_PITCH: f64 = 2.3;
+/// Extra room between a matrix and its brackets, in x-heights.
+const MATRIX_BRACKET_PAD: f64 = 0.3;
 
 /// One node of a formula's layout tree. Rows are slices of nodes and are
 /// never empty.
@@ -147,6 +157,11 @@ pub enum FormulaNode {
         sub: Option<Vec<FormulaNode>>,
         sup: Option<Vec<FormulaNode>>,
     },
+    /// A grid of cells, row by row, without its delimiters: the LaTeX
+    /// reader puts `(` and `)` around a `pmatrix`, so they stretch to it
+    /// like any bracket. A column vector is one cell per row. Cells are
+    /// written row by row, left to right; an empty cell is an empty box.
+    Matrix { rows: Vec<Vec<Vec<FormulaNode>>> },
 }
 
 impl FormulaNode {
@@ -489,6 +504,11 @@ enum Numbered {
         sub: Option<Vec<Numbered>>,
         sup: Option<Vec<Numbered>>,
     },
+    /// `head` is the first symbol of the first cell that has one.
+    Matrix {
+        head: u32,
+        rows: Vec<Vec<Vec<Numbered>>>,
+    },
 }
 
 impl Numbered {
@@ -498,6 +518,7 @@ impl Numbered {
             | Numbered::Fraction { index, .. }
             | Numbered::Root { index, .. }
             | Numbered::Accent { index, .. } => *index,
+            Numbered::Matrix { head, .. } => *head,
         }
     }
 }
@@ -660,6 +681,42 @@ impl Numbering {
                     body,
                     sub,
                     sup,
+                }
+            }
+            FormulaNode::Matrix { rows } => {
+                // Cells to the right of the one before in their row; each
+                // row's first cell below the first cell of the row above.
+                let cells: usize = rows.iter().map(Vec::len).sum();
+                if cells > MAX_CELLS {
+                    return Err(FormulaError::TooLarge);
+                }
+                let mut head = None;
+                let mut row_start: Option<u32> = None;
+                let mut numbered_rows = Vec::with_capacity(rows.len());
+                for row in rows {
+                    let mut previous: Option<u32> = None;
+                    let mut first: Option<u32> = None;
+                    let mut numbered_row = Vec::with_capacity(row.len());
+                    for cell in row {
+                        let numbered = self.row(cell, depth + 1)?;
+                        if let Some(start) = numbered.first().map(Numbered::head) {
+                            match (previous, first, row_start) {
+                                (Some(p), _, _) => self.link(p, start, Right),
+                                (None, None, Some(above)) => self.link(above, start, Below),
+                                _ => {}
+                            }
+                            previous = Some(start);
+                            first = first.or(Some(start));
+                            head = head.or(Some(start));
+                        }
+                        numbered_row.push(numbered);
+                    }
+                    row_start = first.or(row_start);
+                    numbered_rows.push(numbered_row);
+                }
+                Numbered::Matrix {
+                    head: head.ok_or(FormulaError::EmptyRow)?,
+                    rows: numbered_rows,
                 }
             }
         })
@@ -915,6 +972,7 @@ impl Layout<'_> {
         let mut row: Option<Ink> = None;
         let mut previous_wide = 0.;
         let mut previous_open = false;
+        let mut previous_matrix = false;
         // The top of the last symbol that is not a prime: primes sit by it.
         let mut base_top = 0.;
         // The top of the prime just written: f'' keeps its primes level.
@@ -954,6 +1012,11 @@ impl Layout<'_> {
             } else {
                 (GAP + wide.max(previous_wide) + inside) * H * scale
             };
+            // A matrix keeps clear of its brackets.
+            let matrix = matches!(node, Numbered::Matrix { .. });
+            if (matrix && previous_open) || (inside_before && previous_matrix) {
+                gap += MATRIX_BRACKET_PAD * H * scale;
+            }
             gap += self.jitter(0.06 * H * scale);
             let mut baseline = self.jitter(0.04 * H * scale);
             let prime = matches!(node, Numbered::Symbol { index, .. } if self.label(*index) == "'");
@@ -988,6 +1051,7 @@ impl Layout<'_> {
             }
             previous_wide = wide;
             previous_open = inside_after;
+            previous_matrix = matrix;
         }
         Ok(row.expect("rows are not empty"))
     }
@@ -1022,7 +1086,61 @@ impl Layout<'_> {
                 let ink = self.accent(*index, body, scale)?;
                 self.scripts(ink, *index, sub.as_deref(), sup.as_deref(), scale)
             }
+            Numbered::Matrix { rows, .. } => self.matrix(rows, scale),
         }
+    }
+
+    /// The cells of a matrix, row by row, centred in their columns, the
+    /// whole centred on the maths axis. Its brackets are row symbols.
+    fn matrix(&mut self, rows: &[Vec<Vec<Numbered>>], scale: f64) -> Result<Ink, FormulaError> {
+        let mut inks: Vec<Vec<Ink>> = Vec::with_capacity(rows.len());
+        for row in rows {
+            let mut cells = Vec::with_capacity(row.len());
+            for cell in row {
+                cells.push(self.row(cell, scale)?);
+            }
+            inks.push(cells);
+        }
+        let columns = inks.iter().map(Vec::len).max().unwrap_or(0);
+        let mut widths = vec![0f64; columns];
+        for row in &inks {
+            for (j, cell) in row.iter().enumerate() {
+                widths[j] = widths[j].max(cell.width());
+            }
+        }
+        let mut lefts = Vec::with_capacity(columns);
+        let mut x = 0.;
+        for width in &widths {
+            lefts.push(x);
+            x += width + MATRIX_COLUMN_GAP * H * scale;
+        }
+        let mut out: Option<Ink> = None;
+        let mut previous: Option<(f64, f64)> = None;
+        for row in inks {
+            let top = row.iter().map(|c| c.top).fold(-H * scale, f64::min);
+            let bottom = row.iter().map(|c| c.bottom).fold(0., f64::max);
+            let baseline = match previous {
+                None => 0.,
+                Some((line, above)) => {
+                    (above + MATRIX_ROW_GAP * H * scale - top).max(line + MATRIX_PITCH * H * scale)
+                        + self.jitter(0.05 * H * scale)
+                }
+            };
+            previous = Some((baseline, baseline + bottom));
+            for (j, mut cell) in row.into_iter().enumerate() {
+                let dx = lefts[j] + (widths[j] - cell.width()) / 2. - cell.x0
+                    + self.jitter(0.05 * H * scale);
+                cell.translate(dx, baseline);
+                match out.as_mut() {
+                    None => out = Some(cell),
+                    Some(ink) => ink.append(cell),
+                }
+            }
+        }
+        let mut ink = out.ok_or(FormulaError::EmptyRow)?;
+        let middle = (ink.top + ink.bottom) / 2.;
+        ink.translate(0., AXIS * scale - middle);
+        Ok(ink)
     }
 
     /// The ink of one fixed-size symbol at `scale`.

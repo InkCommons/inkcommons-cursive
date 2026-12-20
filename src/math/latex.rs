@@ -35,6 +35,8 @@ enum Token {
     CloseBracket,
     Sup,
     Sub,
+    /// `&`, between the cells of a matrix row.
+    Cell,
     Command(String),
     Char(char),
 }
@@ -51,7 +53,8 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
             ']' => Token::CloseBracket,
             '^' => Token::Sup,
             '_' => Token::Sub,
-            '~' | '&' => continue,
+            '~' => continue,
+            '&' => Token::Cell,
             '\\' => {
                 let mut name = String::new();
                 while let Some(&(_, next)) = chars.peek() {
@@ -262,6 +265,8 @@ struct Parser {
     tokens: Vec<(usize, Token)>,
     at: usize,
     end: usize,
+    /// Inside a matrix: `&`, `\\` and `\end` close a cell.
+    matrix: usize,
 }
 
 impl Parser {
@@ -292,6 +297,14 @@ impl Parser {
             match self.peek() {
                 None | Some(Token::Close) => break,
                 Some(Token::CloseBracket) if in_index => break,
+                Some(Token::Cell) if self.matrix > 0 => break,
+                Some(Token::Command(name))
+                    if self.matrix > 0 && (name == "\\" || name == "end") =>
+                {
+                    break
+                }
+                // Alignment marks outside a matrix: nothing to write.
+                Some(Token::Cell) => self.at += 1,
                 Some(Token::Sup | Token::Sub) => {
                     // Scripts on the last symbol of the row, as in `{x}^2`.
                     let at = self.offset();
@@ -462,6 +475,7 @@ impl Parser {
                     sup: None,
                 }])
             }
+            Token::Command(name) if name == "begin" => self.environment(at, depth),
             Token::Command(name)
                 if matches!(name.as_str(), "frac" | "dfrac" | "tfrac" | "cfrac") =>
             {
@@ -502,6 +516,75 @@ impl Parser {
                 }),
             },
         }
+    }
+}
+
+impl Parser {
+    /// The name in `{…}` after `\begin` or `\end`.
+    fn environment_name(&mut self) -> Result<String, LatexError> {
+        self.expect(Token::Open)?;
+        let mut name = String::new();
+        while let Some(Token::Char(c)) = self.peek() {
+            name.push(*c);
+            self.at += 1;
+        }
+        self.expect(Token::Close)?;
+        Ok(name)
+    }
+
+    /// A matrix environment, after its `\begin`: the grid, in its brackets.
+    fn environment(&mut self, at: usize, depth: usize) -> Result<Vec<FormulaNode>, LatexError> {
+        let name = self.environment_name()?;
+        let brackets = match name.as_str() {
+            "matrix" => None,
+            "pmatrix" => Some(("(", ")")),
+            "bmatrix" => Some(("[", "]")),
+            "vmatrix" => Some(("|", "|")),
+            _ => {
+                return Err(LatexError::Unsupported {
+                    at,
+                    token: format!("\\begin{{{name}}}"),
+                })
+            }
+        };
+        if depth > MAX_DEPTH {
+            return Err(LatexError::TooLarge);
+        }
+        self.matrix += 1;
+        let mut rows: Vec<Vec<Vec<FormulaNode>>> = vec![Vec::new()];
+        loop {
+            let cell = self.row(depth + 1, false)?;
+            rows.last_mut().expect("a row").push(cell);
+            match self.peek() {
+                Some(Token::Cell) => self.at += 1,
+                Some(Token::Command(c)) if c == "\\" => {
+                    self.at += 1;
+                    rows.push(Vec::new());
+                }
+                Some(Token::Command(c)) if c == "end" => {
+                    self.at += 1;
+                    break;
+                }
+                _ => return Err(LatexError::Syntax { at: self.offset() }),
+            }
+        }
+        self.matrix -= 1;
+        if self.environment_name()? != name {
+            return Err(LatexError::Syntax { at: self.offset() });
+        }
+        // A last `\\` before `\end` opens no row.
+        if rows.len() > 1 && rows.last().is_some_and(|r| r.len() == 1 && r[0].is_empty()) {
+            rows.pop();
+        }
+        let matrix = FormulaNode::Matrix { rows };
+        Ok(match brackets {
+            None => vec![matrix],
+            Some((open, close)) => vec![
+                FormulaNode::symbol(open),
+                matrix,
+                FormulaNode::symbol(close),
+            ],
+        })
     }
 }
 
@@ -563,6 +646,7 @@ pub fn parse_formula_latex(source: &str) -> Result<Vec<FormulaNode>, LatexError>
         tokens: tokens(source)?,
         at: 0,
         end: source.len(),
+        matrix: 0,
     };
     let row = parser.row(0, false)?;
     if parser.peek().is_some() {
@@ -644,6 +728,21 @@ fn write_row(row: &[FormulaNode], out: &mut Vec<String>) {
                 out.push(label.clone());
                 write_group(body, out);
                 write_scripts(sub, sup, out);
+            }
+            FormulaNode::Matrix { rows } => {
+                out.push("\\begin{matrix}".into());
+                for (i, row) in rows.iter().enumerate() {
+                    if i > 0 {
+                        out.push("\\\\".into());
+                    }
+                    for (j, cell) in row.iter().enumerate() {
+                        if j > 0 {
+                            out.push("&".into());
+                        }
+                        write_row(cell, out);
+                    }
+                }
+                out.push("\\end{matrix}".into());
             }
         }
     }

@@ -284,6 +284,18 @@ const SHEET: &[(&str, &[&str])] = &[
             "\\xi_n\\to\\nu",
         ],
     ),
+    (
+        "Matrices",
+        &[
+            "\\begin{pmatrix}1\\\\2\\end{pmatrix}",
+            "\\vec{u}\\begin{pmatrix}x\\\\y\\\\z\\end{pmatrix}",
+            "\\overrightarrow{AB}\\begin{pmatrix}x_B-x_A\\\\y_B-y_A\\end{pmatrix}",
+            "\\begin{pmatrix}\\frac{1}{2}\\\\-3\\end{pmatrix}",
+            "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}",
+            "\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}",
+            "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}=ad-bc",
+        ],
+    ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
 /// starts, its number and an arrow along it.
@@ -565,10 +577,55 @@ fn token(label: &str) -> String {
 
 fn mathml_row(row: &[FormulaNode]) -> String {
     let mut out = String::from("<mrow>");
-    for node in row {
-        out += &mathml(node);
+    let mut i = 0;
+    while i < row.len() {
+        // Brackets around a matrix stretch to it.
+        let bracket = |node: &FormulaNode| match node {
+            FormulaNode::Symbol {
+                label,
+                sub: None,
+                sup: None,
+            } if matches!(label.as_str(), "(" | ")" | "[" | "]" | "|") => Some(label.clone()),
+            _ => None,
+        };
+        if let (Some(open), Some(grid), Some(close)) = (
+            row.get(i).and_then(bracket),
+            row.get(i + 1).and_then(matrix),
+            row.get(i + 2).and_then(bracket),
+        ) {
+            out += &format!("<mrow><mo>{open}</mo>{grid}<mo>{close}</mo></mrow>");
+            i += 3;
+            continue;
+        }
+        out += &mathml(&row[i]);
+        i += 1;
     }
     out + "</mrow>"
+}
+
+/// MathML of a matrix node, from its canonical LaTeX
+/// (`\begin{matrix} a & b \\ c & d \end{matrix}`), or None for any other node.
+fn matrix(node: &FormulaNode) -> Option<String> {
+    let text = inkcommons_cursive::formula_latex(std::slice::from_ref(node));
+    let inner = text
+        .strip_prefix("\\begin{matrix}")?
+        .strip_suffix("\\end{matrix}")?;
+    let cell = |latex: &str| {
+        parse_formula_latex(latex)
+            .map(|r| mathml_row(&r))
+            .unwrap_or_else(|_| "<mrow></mrow>".into())
+    };
+    let rows: String = inner
+        .split(" \\\\ ")
+        .map(|row| {
+            let cells: String = row
+                .split(" & ")
+                .map(|c| format!("<mtd>{}</mtd>", cell(c.trim())))
+                .collect();
+            format!("<mtr>{cells}</mtr>")
+        })
+        .collect();
+    Some(format!("<mtable>{rows}</mtable>"))
 }
 
 fn mathml(node: &FormulaNode) -> String {
@@ -627,7 +684,7 @@ fn mathml(node: &FormulaNode) -> String {
         // Marks over a group. Not named: older revisions built with
         // `--rev` have no such node.
         #[allow(unreachable_patterns)]
-        other => accent(other),
+        other => matrix(other).unwrap_or_else(|| accent(other)),
     }
 }
 
