@@ -340,6 +340,71 @@ fn a_formula_keeps_one_form_per_symbol() {
     }
 }
 
+#[test]
+fn descending_nine_is_a_seeded_variant_after_the_cursive_one() {
+    // 1 9 + 9: the two 9s share their form; the 1 gives the digit height.
+    let formula = row("1 9 + 9");
+    let h = FORMULA_X_HEIGHT;
+    let default = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    for seed in 0..16 {
+        let gesture = layout_formula(&formula, seed, &default).unwrap();
+        assert_eq!(gesture.symbols[1].variant, 0);
+        // The teaching form sits on the baseline.
+        assert!(bounds(&gesture, 1).3 < 0.15 * h, "seed {seed}");
+    }
+    let mut seen = [false; 2];
+    for seed in 0..64 {
+        let gesture = layout_formula(&formula, seed, &FormulaOptions::default()).unwrap();
+        let variant = gesture.symbols[1].variant;
+        assert!(variant < 2);
+        assert_eq!(gesture.symbols[3].variant, variant, "seed {seed}");
+        assert_eq!(gesture.symbols[1].label, "9");
+        seen[variant as usize] = true;
+        if variant == 0 {
+            continue;
+        }
+        let (x0, x1, top, bottom) = bounds(&gesture, 1);
+        // As tall as the 1 above the baseline, with a tail about as deep
+        // as a descender below it.
+        let one = bounds(&gesture, 0).2;
+        assert!((top - one).abs() < 0.15 * -one, "seed {seed}: {top} {one}");
+        assert!(
+            bottom > 0.8 * h && bottom < 1.6 * h,
+            "seed {seed}: {bottom}"
+        );
+        // Written from the top right of the loop, ending left of the stem.
+        let ((sx, sy), (ex, ey)) = ends(&gesture, 1);
+        assert!(sx > (x0 + x1) / 2. && sy < -h, "seed {seed}");
+        let lowest = gesture
+            .points
+            .iter()
+            .filter(|p| p.letter == 1)
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap();
+        assert!(ex < lowest.x && ey > 0.5 * h, "seed {seed}");
+        // One stroke, the loop drawn anticlockwise on the page: leftwards
+        // over its top.
+        let strokes = gesture
+            .points
+            .iter()
+            .filter(|p| p.letter == 1 && p.pen_down == 0)
+            .count();
+        assert_eq!(strokes, 1, "seed {seed}");
+        let highest = gesture
+            .points
+            .iter()
+            .filter(|p| p.letter == 1)
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .unwrap();
+        assert!(highest.x < sx, "seed {seed}");
+    }
+    assert!(seen[0] && seen[1]);
+    assert_eq!(formula_truth("9"), "9");
+}
+
 /// First and last pen samples of symbol `symbol`: for an integral sign,
 /// its top hook end and its foot end.
 fn ends(gesture: &FormulaGesture, symbol: u32) -> ((f64, f64), (f64, f64)) {

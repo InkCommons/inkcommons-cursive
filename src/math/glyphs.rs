@@ -333,6 +333,19 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
     })
 }
 
+/// Forms a writer may use instead of the cursive one, as variants after
+/// it: the cursive form stays the first, teaching variant.
+pub(super) fn after_cursive(label: &str) -> &'static [Path] {
+    match label {
+        // The descending 9 of French handwriting: the loop at digit height,
+        // anticlockwise from its top right, then the stem below the
+        // baseline, about as deep as the tail of g or y, ending in a small
+        // curl to the left.
+        "9" => &["11 -6.5 c 10.4 -11.2 0.9 -11.5 0.4 -4.5 c -0.1 1.2 8.9 1 11.1 -4.5 c 10.7 3 9.7 14 7.9 21.5 c 7 26.3 2.4 26.6 1.3 22.8"],
+        _ => &[],
+    }
+}
+
 /// A negated relation and the relation it strikes through: the glyph of
 /// the relation, then a slash.
 pub(super) fn negated(label: &str) -> Option<&'static str> {
