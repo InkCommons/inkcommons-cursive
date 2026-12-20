@@ -8,7 +8,7 @@
 //! is always written with one form per symbol. Spacing commands, `\left`,
 //! `\right` and font commands are dropped: the layout spaces symbols itself.
 
-use super::{formula_forms, formula_labels, formula_truth, is_accent, FormulaNode};
+use super::{formula_forms, formula_labels, formula_truth, is_accent, text_word, FormulaNode};
 
 /// Why a LaTeX source could not become a layout tree. `at` is a byte offset
 /// in the source.
@@ -39,6 +39,8 @@ enum Token {
     Cell,
     Command(String),
     Char(char),
+    /// The raw argument of `\text{…}` (or `\textrm`, `\mbox`…): words.
+    Text(String),
 }
 
 fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
@@ -69,6 +71,24 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
                         return Err(LatexError::Syntax { at });
                     };
                     name.push(next);
+                }
+                if matches!(
+                    name.as_str(),
+                    "text" | "textrm" | "textit" | "textnormal" | "mbox"
+                ) && chars.peek().is_some_and(|&(_, c)| c == '{')
+                {
+                    // Words in running text: read as written, spaces kept.
+                    chars.next();
+                    let mut text = String::new();
+                    loop {
+                        match chars.next() {
+                            Some((_, '}')) => break,
+                            Some((_, '{' | '\\')) | None => return Err(LatexError::Syntax { at }),
+                            Some((_, c)) => text.push(c),
+                        }
+                    }
+                    out.push((at, Token::Text(text)));
+                    continue;
                 }
                 if name == "char" {
                     // `\char"0391` or `\char913`: the character itself.
@@ -269,6 +289,7 @@ fn label(token: &Token) -> Option<String> {
                     return greek(*c).filter(|l| formula_forms().any(|f| f == l));
                 }
                 '′' => "'".to_string(),
+                'ℓ' => "\\ell".to_string(),
                 '⇒' => "\\Rightarrow".to_string(),
                 '⇐' => "\\Leftarrow".to_string(),
                 '⇔' => "\\Leftrightarrow".to_string(),
@@ -568,6 +589,19 @@ impl Parser {
                 let row = self.row(depth + 1, false)?;
                 self.expect(Token::Close)?;
                 Ok(row)
+            }
+            Token::Text(text) => {
+                // One symbol per word, `\text{pair}`: the layout writes it
+                // as a joined cursive word with a word space around it.
+                let mut words = Vec::new();
+                for word in text.split_whitespace() {
+                    let form = format!("\\text{{{word}}}");
+                    if text_word(&form).is_none() {
+                        return Err(LatexError::Unsupported { at, token: form });
+                    }
+                    words.push(FormulaNode::symbol(&form));
+                }
+                Ok(words)
             }
             Token::OpenBracket => Ok(vec![FormulaNode::symbol("[")]),
             Token::CloseBracket => Ok(vec![FormulaNode::symbol("]")]),

@@ -224,3 +224,70 @@ fn an_empty_numerator_keeps_its_bar_over_the_denominator() {
         .count();
     assert_eq!(above, 0);
 }
+
+/// The horizontal extent of the ink of symbol `i`.
+fn extent(gesture: &inkcommons_cursive::FormulaGesture, i: u32) -> (f64, f64) {
+    let xs = gesture.points.iter().filter(|p| p.letter == i).map(|p| p.x);
+    xs.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)))
+}
+
+/// A comma that ends a clause or separates a pair is followed by a word
+/// space; a decimal comma between two digits is not.
+#[test]
+fn a_comma_is_followed_by_a_space_unless_decimal() {
+    let options = FormulaOptions::default();
+    let after = |latex: &str| {
+        let g = layout_formula_latex(latex, 7, &options).unwrap();
+        let comma = g.symbols.iter().position(|s| s.label == ",").unwrap() as u32;
+        extent(&g, comma + 1).0 - extent(&g, comma).1
+    };
+    let (clause, decimal) = (after("x,y"), after("1,5"));
+    assert!(
+        clause > decimal + 0.15,
+        "clause {clause}, decimal {decimal}"
+    );
+}
+
+/// `\text{…}` words are written as joined cursive words, one symbol each,
+/// and `\ell` (ℓ) is the looped l.
+#[test]
+fn text_words_and_ell() {
+    let row = parse_formula_latex("n^{2} \\text{ est pair} \\Leftrightarrow \\ell").unwrap();
+    let labels: Vec<String> = row
+        .iter()
+        .map(|n| match n {
+            FormulaNode::Symbol { label, .. } => label.clone(),
+            _ => String::new(),
+        })
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "n",
+            "\\text{est}",
+            "\\text{pair}",
+            "\\Leftrightarrow",
+            "\\ell"
+        ]
+    );
+    assert_eq!(
+        parse_formula_latex("ℓ").unwrap(),
+        [FormulaNode::symbol("\\ell")]
+    );
+    let g = layout_formula_latex("n \\text{ pair}", 7, &FormulaOptions::default()).unwrap();
+    assert_eq!(g.symbols[1].label, "\\text{pair}");
+    // A word in one or few strokes, as cursive writing joins its letters.
+    let mut strokes = 0;
+    let mut down = false;
+    for p in g.points.iter().filter(|p| p.letter == 1) {
+        if p.pen_down != 0 && !down {
+            strokes += 1;
+        }
+        down = p.pen_down != 0;
+    }
+    assert!((1..=3).contains(&strokes), "{strokes} strokes");
+    assert!(matches!(
+        parse_formula_latex("\\text{a1}"),
+        Err(LatexError::Unsupported { .. })
+    ));
+}

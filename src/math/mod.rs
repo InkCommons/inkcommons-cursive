@@ -45,6 +45,12 @@ const GAP: f64 = 0.5;
 const RELATION_SPACE: f64 = 0.65;
 const OPERATOR_SPACE: f64 = 0.34;
 const SEMICOLON_SPACE: f64 = 0.2;
+/// Room after a comma that ends a clause (`∀ x ∈ ℝ, x² ⩾ 0`) or separates
+/// a pair (`(x, y)`), as a word space in French. A decimal comma, between
+/// two digits, gets none.
+const COMMA_SPACE: f64 = 0.55;
+/// Room on each side of a word of running text (`n \text{ pair}`).
+const WORD_SPACE: f64 = 0.6;
 /// Extra room inside a pair of delimiters, in x-heights.
 const DELIMITER_INSIDE: f64 = -0.13;
 /// Clearance between the top of a base and the baseline of its
@@ -408,6 +414,7 @@ const FORMS: &[&str] = &[
     "\\upsilon",
     "\\chi",
     "\\omicron",
+    "\\ell",
     "\\Xi",
     "\\Upsilon",
     "\\mathbb{N}",
@@ -440,6 +447,14 @@ const FORMS: &[&str] = &[
     "\\nLeftrightarrow",
     "Ɛ",
 ];
+
+/// The word of a `\\text{word}` label: letters only, as the cursive
+/// text engine writes them, joined.
+pub fn text_word(label: &str) -> Option<&str> {
+    let word = label.strip_prefix("\\text{")?.strip_suffix('}')?;
+    (!word.is_empty() && word.chars().count() <= 32 && word.chars().all(char::is_alphabetic))
+        .then_some(word)
+}
 
 /// Every label the layout accepts in a tree: `formula_labels` and the
 /// variant forms and extra Greek letters it can draw.
@@ -676,7 +691,10 @@ impl Numbering {
         use FormulaRelation::*;
         Ok(match node {
             FormulaNode::Symbol { label, sub, sup } => {
-                if label == "\\sqrt" || is_accent(label) || !formula_forms().any(|l| l == label) {
+                if label == "\\sqrt"
+                    || is_accent(label)
+                    || !(formula_forms().any(|l| l == label) || text_word(label).is_some())
+                {
                     return Err(FormulaError::UnsupportedSymbol(label.clone()));
                 }
                 let index = self.push(label)?;
@@ -1045,6 +1063,18 @@ impl Layout<'_> {
                     && nodes[..i].iter().any(|n| matches!(n, Numbered::Symbol { index, .. } if is_integral(&self.label(*index))))
             })
             .collect();
+        // A comma before this node, unless it is a decimal comma between
+        // two digits: room after it.
+        let digit = |node: &Numbered| {
+            plain(node).is_some_and(|l| l.len() == 1 && l.as_bytes()[0].is_ascii_digit())
+        };
+        let after_comma: Vec<bool> = (0..nodes.len())
+            .map(|i| {
+                i > 0
+                    && plain(&nodes[i - 1]).as_deref() == Some(",")
+                    && !(i > 1 && digit(&nodes[i - 2]) && digit(&nodes[i]))
+            })
+            .collect();
         let mut row: Option<Ink> = None;
         let mut previous_wide = 0.;
         let mut previous_open = false;
@@ -1088,6 +1118,9 @@ impl Layout<'_> {
             } else {
                 (GAP + wide.max(previous_wide) + inside) * H * scale
             };
+            if after_comma[i] {
+                gap += COMMA_SPACE * H * scale;
+            }
             // A matrix keeps clear of its brackets.
             let matrix = matches!(node, Numbered::Matrix { .. });
             if (matrix && previous_open) || (inside_before && previous_matrix) {
@@ -1676,6 +1709,7 @@ fn extra_spacing(label: &str) -> f64 {
         }
         // The French interval and coordinate separator: [0 ; 1], (x ; y).
         ";" => SEMICOLON_SPACE,
+        _ if text_word(label).is_some() => WORD_SPACE,
         _ => 0.,
     }
 }
