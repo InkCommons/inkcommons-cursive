@@ -13,6 +13,8 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod√
 
 ### Fixed
 
+- **Acronyms, identifiers and units.** Restore plain, detached capitals in LED, TP1, 5 V and similar labels, even with ornate capitals enabled. Capitals beside digits follow their height. Mixed-case words such as ChatGPT still follow the selected setting.
+
 - After an immediate dot, accent or crossbar, the landing sample belongs to the following joined letter. InkML character ranges no longer count a one-point stroke on the marked letter.
 
 ### Changed
