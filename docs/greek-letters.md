@@ -35,7 +35,15 @@ an alias), `\nu`, `\xi`, `\upsilon`, `\chi` and `\omicron`, with the
 capitals `\Xi` and `\Upsilon` (`\varUpsilon` reads as `\Upsilon`). These are not v1
 labels, so synthetic training leaves them out until the vocabulary has
 their classes. The omicron is a round o written on its own, without the
-joins of the Latin o. Greek capitals, like digits and Latin
+joins of the Latin o, and labelled `o`, as the recogniser reads it.
+
+The Greek capitals drawn like Latin ones (Α Β Ε Ζ Η Ι Κ Μ Ν Ο Ρ Τ Χ) are
+the Latin capitals, as the recogniser reads them: the formula editor's
+`\char"0391`… and `\Kappa`, `\Alpha`… are written and labelled `A`, `K`
+and so on. The other Greek letters read from their characters or
+`\char` codes as from their commands; ε and φ are the variant forms.
+Ɛ (`\char"0190`, a Latin capital open E) is written as a tall ε in one
+stroke and labelled `Ɛ`, outside v1. Greek capitals, like digits and Latin
 capitals, are as tall as digits. A capital and its lowercase letter
 differ in shape as well as size.
 
