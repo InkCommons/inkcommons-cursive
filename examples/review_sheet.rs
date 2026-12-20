@@ -321,6 +321,22 @@ const SHEET: &[(&str, &[&str])] = &[
             "P\\not\\Rightarrow Q",
             "\\vec{u}+\\vec{v}=\\overrightarrow{AB}",
         ],
+    ),    (
+        "Logique et quantificateurs",
+        &[
+            "\\forall x \\in \\mathbb{R},\\ x^{2} \\geqslant 0",
+            "\\nexists x \\in \\mathbb{Q},\\ x^{2} = 2",
+            "\\exists!\\, x \\in \\mathbb{R},\\ e^{x} = 2",
+            "\\forall x \\in \\mathbb{R},\\ \\exists n \\in \\mathbb{N},\\ n > x",
+            "\\exists M \\in \\mathbb{R},\\ \\forall x \\in \\mathbb{R},\\ |f(x)| \\leqslant M",
+            "\\forall y \\in F,\\ \\exists x \\in E,\\ f(x) = y",
+            "\\forall (x, y) \\in E^{2},\\ f(x) = f(y) \\Rightarrow x = y",
+            "\\forall \\varepsilon > 0,\\ \\exists N \\in \\mathbb{N},\\ \\forall n \\geqslant N,\\ |u_{n} - \\ell| < \\varepsilon",
+            "\\forall \\varepsilon > 0,\\ \\exists \\delta > 0,\\ \\forall x \\in I,\\ |x - a| < \\delta \\Rightarrow |f(x) - f(a)| < \\varepsilon",
+            "\\forall (a, b) \\in \\mathbb{R}^{2},\\ a < b \\Rightarrow \\exists q \\in \\mathbb{Q},\\ a < q < b",
+            "\\forall n \\in \\mathbb{N},\\ n^{2} \\text{ pair} \\Leftrightarrow n \\text{ pair}",
+            "\\forall x \\in \\mathbb{R}_{+}^{*},\\ \\ln x < x",
+        ],
     ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
@@ -330,6 +346,7 @@ const DUCTUS: &[&str] = &[
     "Logic and sets",
     "Greek letters, continued",
     "Number sets and more marks",
+    "Logique et quantificateurs",
 ];
 
 fn formulas() -> Vec<(&'static str, &'static str)> {
