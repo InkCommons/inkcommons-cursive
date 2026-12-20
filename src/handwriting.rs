@@ -770,7 +770,10 @@ pub(crate) fn plan_with_advance(
             let continuation = pen.last;
             pen.finish_scheduled_marks(&mut pending, &mut marks, boundary, word_end);
             if !boundary {
-                pen.push(continuation, index, false);
+                // Landing starts the next trace. A decomposed accent can occupy
+                // an extra scalar between the two base letters.
+                let &(next_index, _) = chars.peek().expect("a join has a following letter");
+                pen.push(continuation, next_index as u32, false);
             }
         }
         if ch.is_uppercase() && boundary {
