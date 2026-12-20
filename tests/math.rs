@@ -1307,3 +1307,54 @@ fn limits_go_under_lim() {
         assert!(x.0 > lim.0 - 0.5 * FORMULA_X_HEIGHT && x.0 < lim.1);
     }
 }
+
+#[test]
+fn the_rest_of_the_greek_alphabet_is_written() {
+    let h = FORMULA_X_HEIGHT;
+    for form in [
+        "\\zeta",
+        "\\eta",
+        "\\iota",
+        "\\kappa",
+        "\\varkappa",
+        "\\nu",
+        "\\xi",
+        "\\upsilon",
+        "\\chi",
+        "\\omicron",
+        "\\Xi",
+        "\\Upsilon",
+    ] {
+        assert!(formula_forms().any(|l| l == form), "{form}");
+        assert!(!formula_labels().any(|l| l == form), "{form} is not in v1");
+        assert_eq!(formula_truth(form), form);
+        for options in pens() {
+            for seed in 0..4 {
+                let gesture = layout_formula_latex(&format!("a{form}"), seed, &options).unwrap();
+                check_strokes(&gesture);
+                assert_eq!(gesture.symbols[1].label, form);
+            }
+        }
+    }
+    let options = FormulaOptions::default();
+    let gesture = layout_formula_latex("\\zeta\\xi\\chi\\Xi", 1, &options).unwrap();
+    // ζ and ξ rise to the ascender and sink below the line, χ sinks.
+    for i in 0..2 {
+        let b = bounds(&gesture, i);
+        assert!(b.2 < -1.5 * h && b.3 > 0.3 * h, "{i}: {b:?}");
+    }
+    assert!(bounds(&gesture, 2).3 > 0.3 * h);
+    // Ξ stands as tall as a capital, on the line.
+    let xi = bounds(&gesture, 3);
+    assert!(
+        (xi.2 + 1.7 * h).abs() < 0.2 * h && xi.3.abs() < 0.1 * h,
+        "{xi:?}"
+    );
+    let labels: Vec<String> = layout_formula_latex("\\varUpsilon", 1, &options)
+        .unwrap()
+        .symbols
+        .into_iter()
+        .map(|s| s.label)
+        .collect();
+    assert_eq!(labels, ["\\Upsilon"]);
+}

@@ -246,6 +246,7 @@ fn label(token: &Token) -> Option<String> {
         "lnot" => "neg",
         "owns" => "ni",
         "varnothing" => "emptyset",
+        "varUpsilon" => "Upsilon",
         // `\|` and `\Vert`: a norm bar, opening or closing by its place.
         "|" | "Vert" => return Some("\\Vert".into()),
         "exponentialE" => return Some("e".into()),

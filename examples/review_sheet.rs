@@ -271,11 +271,27 @@ const SHEET: &[(&str, &[&str])] = &[
             "\\lim_{x\\to\\infty}\\frac{1}{x}=0",
             "\\lim_{n\\to+\\infty}u_n",
         ],
+    ),    (
+        "Greek letters, continued",
+        &[
+            "\\zeta\\eta\\iota\\kappa",
+            "\\varkappa\\kappa",
+            "\\nu\\xi\\upsilon\\chi",
+            "\\omicron o",
+            "\\Xi\\Upsilon",
+            "\\eta=\\frac{1}{\\zeta}",
+            "\\chi^2",
+            "\\xi_n\\to\\nu",
+        ],
     ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
 /// starts, its number and an arrow along it.
-const DUCTUS: &[&str] = &["Greek variants", "Logic and sets"];
+const DUCTUS: &[&str] = &[
+    "Greek variants",
+    "Logic and sets",
+    "Greek letters, continued",
+];
 
 fn formulas() -> Vec<(&'static str, &'static str)> {
     SHEET
@@ -509,6 +525,18 @@ fn token(label: &str) -> String {
                 "varphi" => "φ",
                 "varpi" => "ϖ",
                 "psi" => "ψ",
+                "zeta" => "ζ",
+                "eta" => "η",
+                "iota" => "ι",
+                "kappa" => "κ",
+                "varkappa" => "ϰ",
+                "nu" => "ν",
+                "xi" => "ξ",
+                "upsilon" => "υ",
+                "chi" => "χ",
+                "omicron" => "ο",
+                "Xi" => "Ξ",
+                "Upsilon" => "Υ",
                 "omega" => "ω",
                 "Delta" => "Δ",
                 "Gamma" => "Γ",

@@ -29,7 +29,13 @@ variant its own class, only `formula_truth` changes.
 
 `formula_labels` lists the 118 labels of v1. `formula_forms` adds the
 variant forms and letters from the v2 draft: `\psi`, `\Gamma`, `\Theta`,
-`\Lambda`, `\Phi` and `\Psi`. Greek capitals, like digits and Latin
+`\Lambda`, `\Phi` and `\Psi`, and the rest of the lowercase alphabet:
+`\zeta`, `\eta`, `\iota`, `\kappa`, `\varkappa` (ϰ, its own form, not
+an alias), `\nu`, `\xi`, `\upsilon`, `\chi` and `\omicron`, with the
+capitals `\Xi` and `\Upsilon` (`\varUpsilon` reads as `\Upsilon`). These are not v1
+labels, so synthetic training leaves them out until the vocabulary has
+their classes. The omicron is a round o written on its own, without the
+joins of the Latin o. Greek capitals, like digits and Latin
 capitals, are as tall as digits. A capital and its lowercase letter
 differ in shape as well as size.
 
@@ -56,6 +62,15 @@ With `Ductus::Seeded` the seed chooses one per formula, evenly, except for
 | Γ | The stem down, then the bar to the right | One stroke, up and across | F, U |
 | Λ | One stroke up to the apex and down | Both legs from the apex | F (default), U (variant) |
 | π, Π | As before this change | | F and U differ on where the bar comes in the order |
+| ζ, ξ | One stroke from the small top stroke, down the back, out into the tail below the line | none | F, U |
+| η | One stroke: the short left leg, back up, the arch and the long right leg below the line | none | F, U |
+| ι, ν, υ | One stroke from the top left | none | F, U |
+| κ | The stem down, then the arm in to the stem and out to the foot | none | F, U |
+| ϰ | The hooked stem out to the right foot, then the arm looping by the stem | none | none checked; drawn so it never reads as the round x |
+| χ | The long curved stroke down to the right, then the crossing stroke | none | F, U |
+| ο | Anticlockwise from its top, as the round family | none | F |
+| Ξ | The three bars, top to bottom | none | F, U |
+| Υ | The left arm into the stem, then the right arm | none | F |
 
 Where the sources disagree and the project has no convention, both forms
 stay as seeded variants. The letters in the round family of the French school
