@@ -349,8 +349,27 @@ fn ends(gesture: &FormulaGesture, symbol: u32) -> ((f64, f64), (f64, f64)) {
     ((first.x, first.y), (last.x, last.y))
 }
 
+/// Smallest distance between the ink of two symbols.
+fn clearance(gesture: &FormulaGesture, a: u32, b: u32) -> f64 {
+    let of = |i: u32| -> Vec<(f64, f64)> {
+        gesture
+            .points
+            .iter()
+            .filter(|p| p.letter == i)
+            .map(|p| (p.x, p.y))
+            .collect()
+    };
+    let (a, b) = (of(a), of(b));
+    a.iter()
+        .flat_map(|p| {
+            b.iter()
+                .map(move |q| ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt())
+        })
+        .fold(f64::MAX, f64::min)
+}
+
 #[test]
-fn integral_bounds_start_at_the_ends_of_the_sign() {
+fn integral_bounds_hug_the_ends_of_the_sign() {
     let h = FORMULA_X_HEIGHT;
     let formula = [scripted("\\int", Some("0"), Some("1")), s("x")];
     for options in pens() {
@@ -362,24 +381,42 @@ fn integral_bounds_start_at_the_ends_of_the_sign() {
                 bounds(&gesture, 1),
                 bounds(&gesture, 2),
             );
-            // The lower bound starts just right of the foot end, under the sign.
+            // The lower bound just below the foot, slightly right of it.
             assert!(
-                (lower.0 - foot.0).abs() < 0.3 * h,
+                lower.2 > sign.3 && lower.2 - sign.3 < 0.35 * h,
+                "seed {seed}: {lower:?} {sign:?}"
+            );
+            let lean = options.pen.slant / options.pen.width;
+            let foot_x = foot.0 + (lower.2 - foot.1) * lean;
+            assert!(
+                lower.0 > foot_x - 0.1 * h && lower.0 - foot_x < 0.5 * h,
                 "seed {seed}: {lower:?} {foot:?}"
             );
-            assert!(lower.2 > sign.3, "seed {seed}");
-            // The upper bound starts just right of the hook end, above the sign.
+            // The upper bound just above the hook, slightly right of its end.
             assert!(
-                (upper.0 - hook.0).abs() < 0.3 * h,
+                upper.3 < sign.2 && sign.2 - upper.3 < 0.35 * h,
+                "seed {seed}: {upper:?} {sign:?}"
+            );
+            let hook_x = hook.0 - (hook.1 - upper.3) * lean;
+            let middle = (upper.0 + upper.1) / 2.;
+            assert!(
+                middle > hook_x - 0.1 * h && middle - hook_x < 0.6 * h,
                 "seed {seed}: {upper:?} {hook:?}"
             );
-            assert!(upper.3 < sign.2 + 0.3 * (sign.3 - sign.2), "seed {seed}");
+            // Close, but neither touches the sign.
+            for bound in [1, 2] {
+                let gap = clearance(&gesture, 0, bound);
+                assert!(
+                    gap > 0.08 * h && gap < 0.6 * h,
+                    "seed {seed}: {bound} {gap}"
+                );
+            }
         }
     }
 }
 
 #[test]
-fn the_integral_sign_leans_like_a_long_s() {
+fn the_integral_sign_stands_nearly_upright() {
     for options in pens() {
         for seed in 0..16 {
             let gesture = layout_formula_latex("\\int x", seed, &options).unwrap();
@@ -401,7 +438,10 @@ fn the_integral_sign_leans_like_a_long_s() {
             });
             // y grows downwards: a top leaning right has a negative slope.
             let lean = (-sxy / syy).atan().to_degrees();
-            assert!((8. ..=18.).contains(&lean), "seed {seed}: {lean}");
+            // Nearly upright with an upright pen; a slanted pen keeps its
+            // own lean.
+            let most = if options.pen.slant == 0. { 10. } else { 18. };
+            assert!((4. ..=most).contains(&lean), "seed {seed}: {lean}");
         }
     }
 }
@@ -846,15 +886,165 @@ fn round_digits_and_the_closed_phi_turn_anticlockwise() {
 }
 
 #[test]
-fn integral_height_follows_handwriting() {
+fn the_integral_sign_spans_its_integrand() {
     let h = FORMULA_X_HEIGHT;
     for options in pens() {
         for seed in 0..8 {
-            let gesture = layout_formula(&[s("\\int"), s("x")], seed, &options).unwrap();
+            // One line of letters: as tall as a fraction of two digits, as
+            // handwritten on ruled paper (about five x-heights).
+            let gesture = layout_formula_latex("\\int x\\,dx", seed, &options).unwrap();
             let b = bounds(&gesture, 0);
             let height = (b.3 - b.2) / h;
-            // About 5.3 measured x-heights in handwriting, 4.85 nominal ones.
-            assert!((4.5..5.2).contains(&height), "seed {seed}: {height}");
+            assert!((4.2..5.3).contains(&height), "seed {seed}: {height}");
+            assert!(b.2 < bounds(&gesture, 2).2 - 0.3 * h, "seed {seed}");
+            // A fraction: from over its numerator to under its denominator.
+            let gesture =
+                layout_formula_latex("\\int\\frac{1}{1+x^{2}}\\,dx", seed, &options).unwrap();
+            let sign = bounds(&gesture, 0);
+            let all = (1..gesture.symbols.len() as u32).map(|i| bounds(&gesture, i));
+            let (top, bottom) =
+                all.fold((f64::MAX, f64::MIN), |(t, b), s| (t.min(s.2), b.max(s.3)));
+            assert!(
+                sign.2 < top && sign.3 > bottom,
+                "seed {seed}: {sign:?} {top} {bottom}"
+            );
+            assert!((sign.3 - sign.2) < (bottom - top) + 2. * h, "seed {seed}");
+            // At least as tall as a fraction beside it.
+            let gesture = layout_formula_latex(
+                "\\frac{1}{T}\\int_{0}^{T}\\cos(\\omega t)dt=0",
+                seed,
+                &options,
+            )
+            .unwrap();
+            let fraction: Vec<_> = (0..3).map(|i| bounds(&gesture, i)).collect();
+            let sign = bounds(&gesture, 3);
+            assert_eq!(gesture.symbols[3].label, "\\int");
+            let (top, bottom) = fraction
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(t, b), s| (t.min(s.2), b.max(s.3)));
+            assert!(
+                sign.2 < top && sign.3 > bottom,
+                "seed {seed}: {sign:?} {top} {bottom}"
+            );
+        }
+    }
+}
+
+/// Bounds of the symbols with `label`, in reading order.
+fn all_of(gesture: &FormulaGesture, label: &str) -> Vec<(f64, f64, f64, f64)> {
+    (0..gesture.symbols.len() as u32)
+        .filter(|&i| gesture.symbols[i as usize].label == label)
+        .map(|i| bounds(gesture, i))
+        .collect()
+}
+
+#[test]
+fn a_function_name_is_spaced_from_its_argument() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..12 {
+            for (latex, name) in [
+                ("\\cos t", "\\cos"),
+                ("\\sin x", "\\sin"),
+                ("\\ln x", "\\ln"),
+                ("\\cos^{2}x", "\\cos"),
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let word = all_of(&gesture, name)[0];
+                let arg = bounds(&gesture, gesture.symbols.len() as u32 - 1);
+                let script = gesture.symbols.len() == 3;
+                let left = if script {
+                    bounds(&gesture, 1).1
+                } else {
+                    word.1
+                };
+                assert!(
+                    arg.0 - left > 0.75 * h,
+                    "{latex} seed {seed}: {}",
+                    arg.0 - left
+                );
+            }
+            // None before a bracket.
+            let gesture = layout_formula_latex("\\cos(t)", seed, &options).unwrap();
+            let gap = bounds(&gesture, 1).0 - bounds(&gesture, 0).1;
+            assert!(gap < 0.75 * h, "seed {seed}: {gap}");
+            // After a digit, before the name.
+            let gesture = layout_formula_latex("2\\sin x", seed, &options).unwrap();
+            let gap = bounds(&gesture, 1).0 - bounds(&gesture, 0).1;
+            assert!(gap > 0.75 * h, "seed {seed}: {gap}");
+        }
+    }
+}
+
+#[test]
+fn a_differential_is_spaced_however_it_is_spelled() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..12 {
+            for latex in [
+                "\\int_{0}^{\\frac{\\pi}{2}}\\cos tdt=1",
+                "\\int_{0}^{1}t\\,dt",
+                "\\int_{0}^{1}t\\,\\mathrm{d}t",
+                "\\int_{0}^{1}t\\, dt",
+                "\\int t dt+C",
+                "\\int dt\\,t",
+                "\\iint f\\,dx\\,dy",
+                "\\int f(\\theta)d\\theta",
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+                for d in (0..labels.len()).filter(|&i| labels[i] == "d") {
+                    let d = d as u32;
+                    let (dee, var) = (bounds(&gesture, d), bounds(&gesture, d + 1));
+                    let after = var.0 - dee.1;
+                    assert!(after < 0.4 * h, "{latex} seed {seed}: {after}");
+                    // The ink just before d, whatever symbol it is.
+                    let before = (0..gesture.symbols.len() as u32)
+                        .filter(|&i| i != d && bounds(&gesture, i).1 < dee.0 + 0.05 * h)
+                        .map(|i| dee.0 - bounds(&gesture, i).1)
+                        .fold(f64::MAX, f64::min);
+                    assert!(
+                        before > after + 0.5 * h,
+                        "{latex} seed {seed}: {before} {after}"
+                    );
+                }
+            }
+            // A d that is a letter keeps the usual gap.
+            for latex in [
+                "a+d",
+                "dt",
+                "\\frac{dy}{dx}",
+                "\\frac{\\mathrm{d}f}{\\mathrm{d}x}",
+                "\\int d",
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+                for d in (0..labels.len() - 1).filter(|&i| labels[i] == "d") {
+                    let (dee, next) = (bounds(&gesture, d as u32), bounds(&gesture, d as u32 + 1));
+                    assert!(next.0 - dee.1 > 0.3 * h, "{latex} seed {seed}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn fractions_in_bounds_and_limits_are_smaller() {
+    for options in pens() {
+        for seed in 0..8 {
+            for latex in [
+                "\\int_{0}^{\\frac{\\pi}{2}}\\cos t\\,dt",
+                "\\lim_{x\\to\\frac{\\pi}{2}}\\cos x",
+                "\\sum_{k=0}^{\\frac{n}{2}}k",
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let height = |b: (f64, f64, f64, f64)| b.3 - b.2;
+                // The 2 of the fraction against a digit of a plain script.
+                let two = height(*all_of(&gesture, "2").last().unwrap());
+                let plain = layout_formula_latex("x^{2}", seed, &options).unwrap();
+                let script = height(bounds(&plain, 1));
+                assert!(two < 0.9 * script, "{latex} seed {seed}: {two} {script}");
+            }
         }
     }
 }
