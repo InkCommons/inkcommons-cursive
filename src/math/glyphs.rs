@@ -396,6 +396,9 @@ pub(super) fn cursive(label: &str) -> Option<&str> {
         | "\\arccos" | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" | "\\sec"
         | "\\csc" => Some(&label[1..]),
         "/" | "!" | "," | "." | ";" => Some(label),
+        // ℓ: the looped l of French handwriting.
+        "\\ell" => Some("l"),
+        _ if super::text_word(label).is_some() => super::text_word(label),
         _ if label.len() == 1 && label.as_bytes()[0].is_ascii_alphanumeric() => Some(label),
         _ => None,
     }
