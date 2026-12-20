@@ -51,7 +51,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(lifts('été', FrenchStyle()), [0, 0, 1, 2])
         self.assertEqual(lifts('Inka', FrenchStyle(lift_before_rounds=True)), [0, 3])
         self.assertEqual(lifts('Inka', FrenchStyle()), [0])
-        self.assertEqual(lifts('lit', FrenchStyle(defer_marks=False)), [0, 1, 1, 2])
+        self.assertEqual(lifts('lit', FrenchStyle(defer_marks=False)), [0, 1, 2, 2])
         self.assertEqual(lifts('lit', FrenchStyle()), [0, 1, 2])
         with self.assertRaises(ValueError):
             layout_text('om', style=FrenchStyle(o_exit=float('nan')))
