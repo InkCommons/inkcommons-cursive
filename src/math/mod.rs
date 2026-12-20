@@ -115,6 +115,13 @@ const DELIMITER_PAD: f64 = 0.15;
 const STEP: f64 = 0.008;
 const MAX_SYMBOLS: usize = 512;
 const MAX_DEPTH: usize = 16;
+/// The habit of writing every vector arrow at the end of the formula.
+const ARROWS_LATE: &str = "arrows at the end";
+/// The marks over a letter: a hat's height, a tilde's swing, the gap
+/// between the two dots of `\ddot`, in x-heights.
+const HAT_HEIGHT: f64 = 0.32;
+const TILDE_SWING: f64 = 0.12;
+const DOT_GAP: f64 = 0.3;
 /// Cells of a matrix at most.
 const MAX_CELLS: usize = 64;
 /// Space between the rows of a matrix, ink to ink, and between its
@@ -403,6 +410,35 @@ const FORMS: &[&str] = &[
     "\\omicron",
     "\\Xi",
     "\\Upsilon",
+    "\\mathbb{N}",
+    "\\mathbb{Z}",
+    "\\mathbb{D}",
+    "\\mathbb{Q}",
+    "\\mathbb{R}",
+    "\\mathbb{C}",
+    "\\setminus",
+    "\\Colon",
+    "\\nabla",
+    "\\Kappa",
+    "\\oint",
+    "\\sec",
+    "\\csc",
+    "\\bar",
+    "\\hat",
+    "\\tilde",
+    "\\dot",
+    "\\ddot",
+    "\\nsubset",
+    "\\nsubseteq",
+    "\\nsupset",
+    "\\nsupseteq",
+    "\\nless",
+    "\\ngtr",
+    "\\nleq",
+    "\\ngeq",
+    "\\napprox",
+    "\\nRightarrow",
+    "\\nLeftrightarrow",
 ];
 
 /// Every label the layout accepts in a tree: `formula_labels` and the
@@ -447,6 +483,14 @@ pub fn layout_formula(
     };
     let mut formula = layout.row(&tree, 1.)?;
     formula.translate(-formula.x0, 0.);
+    // Some writers add every vector arrow once the formula is written.
+    let forms = layout.forms.clone();
+    let arrow = |item: &Item| is_arrow_mark(&forms[item.symbol as usize]);
+    if formula.items.iter().any(arrow) && layout.habit(ARROWS_LATE, 2) == 1 {
+        let (arrows, rest): (Vec<Item>, Vec<Item>) =
+            formula.items.into_iter().partition(|item| arrow(item));
+        formula.items = rest.into_iter().chain(arrows).collect();
+    }
     let mut points = Vec::new();
     for item in formula.items {
         for (i, &(x, y)) in item.points.iter().enumerate() {
@@ -533,7 +577,7 @@ struct Numbering {
 
 /// ∫, ∬ and ∭: bounds at the foot and the hook, a d spaced before.
 fn is_integral(label: &str) -> bool {
-    matches!(label, "\\int" | "\\iint" | "\\iiint")
+    matches!(label, "\\int" | "\\iint" | "\\iiint" | "\\oint")
 }
 
 fn takes_limits(label: &str) -> bool {
@@ -551,8 +595,23 @@ fn is_delimiter(label: &str) -> bool {
 fn is_accent(label: &str) -> bool {
     matches!(
         label,
-        "\\vec" | "\\overrightarrow" | "\\overleftarrow" | "\\overline" | "\\underline"
+        "\\vec"
+            | "\\overrightarrow"
+            | "\\overleftarrow"
+            | "\\overline"
+            | "\\underline"
+            | "\\bar"
+            | "\\hat"
+            | "\\tilde"
+            | "\\dot"
+            | "\\ddot"
     )
+}
+
+/// Marks that are arrows: written with the group, or all at the end of
+/// the formula by a writer who adds the arrows last.
+fn is_arrow_mark(label: &str) -> bool {
+    matches!(label, "\\vec" | "\\overrightarrow" | "\\overleftarrow")
 }
 
 impl Numbering {
@@ -832,6 +891,21 @@ impl Ink {
             .map(|&(x, y)| x - y * lean)
             .fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(v), b.max(v)))
     }
+}
+
+/// The slash through a negated relation: from below its left half to above
+/// its right half, written last.
+fn slash(strokes: &[Vec<(f64, f64)>]) -> Vec<(f64, f64)> {
+    let (x0, x1, top, bottom) = strokes.iter().flatten().fold(
+        (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
+        |(a, b, c, d), &(x, y)| (a.min(x), b.max(x), c.min(y), d.max(y)),
+    );
+    let (middle, height) = ((x0 + x1) / 2., bottom - top);
+    let dx = 0.22 * height.max(x1 - x0);
+    line(&[
+        (middle - dx, bottom + 0.18 * height),
+        (middle + dx, top - 0.18 * height),
+    ])
 }
 
 /// A straight stroke sampled at the output step.
@@ -1148,7 +1222,11 @@ impl Layout<'_> {
         // The drawn form: `\\varphi` for a φ labelled `\\phi`.
         let label = self.forms[index as usize].clone();
         let size = scale * (1. + self.jitter(0.05));
-        let fixed = glyphs::fixed(&label).map(|(_, v)| v).unwrap_or(&[]);
+        // ⊄, ≰…: the relation's glyph, struck through below.
+        let struck = glyphs::negated(&label);
+        let fixed = glyphs::fixed(struck.unwrap_or(&label))
+            .map(|(_, v)| v)
+            .unwrap_or(&[]);
         let cursive = glyphs::cursive(&label);
         let count = fixed.len() + cursive.is_some() as usize;
         let strokes = if let Some((_, variants)) = glyphs::large(&label) {
@@ -1179,6 +1257,9 @@ impl Layout<'_> {
                 Some(path) => {
                     let mut strokes =
                         grid_strokes(path, |x, y| (x * K * size, (y - 10.) * K * size));
+                    if struck.is_some() {
+                        strokes.push(slash(&strokes));
+                    }
                     // Greek capitals and digits as tall as the Latin ones.
                     let capital = (label.starts_with('\\')
                         && label[1..].starts_with(|c: char| c.is_ascii_uppercase()))
@@ -1190,7 +1271,9 @@ impl Layout<'_> {
                                 | "\\complement"
                                 | "\\emptyset"
                                 | "\\partial"
-                        );
+                                | "\\nabla"
+                        )
+                        || label.starts_with("\\mathbb");
                     if capital || (label.len() == 1 && label.as_bytes()[0].is_ascii_digit()) {
                         capital_height(&mut strokes, CAPITAL * size);
                     }
@@ -1354,34 +1437,70 @@ impl Layout<'_> {
         let mut ink = self.row(body, scale)?;
         let lean = self.options.pen.slant / self.options.pen.width;
         let (left, right) = ink.written(lean);
-        // An arrow's head reaches below its shaft: the gap is to the barb.
-        let arrow = !matches!(label.as_str(), "\\overline" | "\\underline");
-        let reach = if arrow { 0.55 * ARROW_HEAD } else { 0. };
+        let middle = (left + right) / 2.;
+        let unit = H * scale;
+        // An arrow's head reaches below its shaft, a tilde swings below its
+        // middle: the gap is to the lowest point of the mark.
+        let reach = match label.as_str() {
+            "\\vec" | "\\overrightarrow" | "\\overleftarrow" => 0.55 * ARROW_HEAD,
+            "\\tilde" => TILDE_SWING,
+            _ => 0.,
+        };
         let y = if label == "\\underline" {
-            ink.bottom.max(0.) + ACCENT_GAP * H * scale
+            ink.bottom.max(0.) + ACCENT_GAP * unit
         } else {
-            ink.top - (ACCENT_GAP + reach) * H * scale
-        } + self.jitter(0.03 * H * scale);
+            ink.top - (ACCENT_GAP + reach) * unit
+        } + self.jitter(0.03 * unit);
+        // Half the mark's length: a short mark centred over its letter, or
+        // a long one from the group's left edge to a little past its right.
         let (x0, x1) = match label.as_str() {
-            // A short arrow over its letter, centred.
-            "\\vec" => {
-                let middle = (left + right) / 2.;
-                let half = ((right - left) / 2. + VEC_MARGIN * H * scale).max(VEC_HALF * H * scale);
+            "\\vec" | "\\bar" => {
+                let half = ((right - left) / 2. + VEC_MARGIN * unit).max(VEC_HALF * unit);
                 (middle - half, middle + half)
             }
-            // From the group's left edge to a little past its right edge.
+            "\\hat" | "\\tilde" => {
+                let half = ((right - left) / 2.).max(0.3 * unit);
+                (middle - half, middle + half)
+            }
+            "\\dot" | "\\ddot" => (middle, middle),
             _ => (
-                left - ACCENT_OVERHANG * H * scale,
-                right + 2. * ACCENT_OVERHANG * H * scale,
+                left - ACCENT_OVERHANG * unit,
+                right + 2. * ACCENT_OVERHANG * unit,
             ),
         };
-        // Back from written to layout coordinates at the mark's height.
-        let (x0, x1) = (x0 + y * lean, x1 + y * lean);
-        let tilt = self.jitter(0.03 * H * scale);
-        let (a, b) = ((x0, y + tilt), (x1, y - tilt));
-        let (length, half) = (ARROW_HEAD * H * scale, 0.55 * ARROW_HEAD * H * scale);
+        // Back from written to layout coordinates at each point's height.
+        let at = |x: f64, y: f64| (x + y * lean, y);
+        let tilt = self.jitter(0.03 * unit);
+        let (a, b) = (at(x0, y + tilt), at(x1, y - tilt));
+        let dot = |x: f64| line(&[at(x - 0.03 * unit, y), at(x + 0.03 * unit, y + 0.06 * unit)]);
+        let (length, half) = (ARROW_HEAD * unit, 0.55 * ARROW_HEAD * unit);
         let strokes = match label.as_str() {
-            "\\overline" | "\\underline" => vec![line(&[a, b])],
+            "\\overline" | "\\underline" | "\\bar" => vec![line(&[a, b])],
+            // ˆ in one stroke, up and down.
+            "\\hat" => vec![line(&[
+                at(x0, y),
+                at(middle, y - HAT_HEIGHT * unit),
+                at(x1, y),
+            ])],
+            // ˜ in one stroke from the left: up, down, up.
+            "\\tilde" => {
+                let swing = TILDE_SWING * unit;
+                let width = x1 - x0;
+                let mut stroke = vec![at(x0, y + 0.3 * swing)];
+                curve(
+                    at(x0, y + 0.3 * swing),
+                    at(x0 + width / 3., y - 2.2 * swing),
+                    at(x0 + 2. * width / 3., y + 2.2 * swing),
+                    at(x1, y - 0.3 * swing),
+                    &mut stroke,
+                );
+                vec![stroke]
+            }
+            "\\dot" => vec![dot(middle)],
+            "\\ddot" => {
+                let gap = DOT_GAP * unit / 2.;
+                vec![dot(middle - gap), dot(middle + gap)]
+            }
             _ => {
                 let leftward = label == "\\overleftarrow";
                 let (start, tip) = if leftward { (b, a) } else { (a, b) };
@@ -1527,6 +1646,8 @@ fn grid_strokes(path: glyphs::Path, map: impl Fn(f64, f64) -> (f64, f64)) -> Vec
 fn default_share(form: &str) -> Option<f64> {
     match form {
         "\\sigma" => Some(0.75),
+        // Most writers draw a vector's arrow as soon as its letters.
+        ARROWS_LATE => Some(0.75),
         _ => None,
     }
 }
@@ -1538,6 +1659,11 @@ fn extra_spacing(label: &str) -> f64 {
         "=" | "\\neq" | "<" | ">" | "\\leq" | "\\geq" | "\\approx" => RELATION_SPACE,
         "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" | "\\circ" | "\\wedge" | "\\ast"
         | ":" => OPERATOR_SPACE,
+        "\\Colon" | "\\nsubset" | "\\nsubseteq" | "\\nsupset" | "\\nsupseteq" | "\\nless"
+        | "\\ngtr" | "\\nleq" | "\\ngeq" | "\\napprox" | "\\nRightarrow" | "\\nLeftrightarrow" => {
+            RELATION_SPACE
+        }
+        "\\setminus" => OPERATOR_SPACE,
         "\\perp" | "\\Rightarrow" | "\\Leftarrow" | "\\Leftrightarrow" | "\\in" | "\\notin"
         | "\\ni" | "\\notni" | "\\subset" | "\\supset" | "\\subseteq" | "\\supseteq" => {
             RELATION_SPACE

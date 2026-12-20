@@ -1251,7 +1251,7 @@ fn logic_sets_and_calculus_read_and_keep_the_v1_vocabulary() {
     assert_eq!(labels("\\lnot p"), ["\\neg", "p"]);
     assert_eq!(labels("\\varnothing"), ["\\emptyset"]);
     assert_eq!(labels("x\\not=y"), ["x", "\\neq", "y"]);
-    assert!(parse_formula_latex("A\\not\\subset B").is_err());
+    assert!(parse_formula_latex("a\\not\\equiv b").is_err());
 }
 
 #[test]
@@ -1435,4 +1435,164 @@ fn matrices_read_and_write_back() {
         formula_latex(&parse_formula_latex("a&=b").unwrap()),
         "a = b"
     );
+}
+
+#[test]
+fn number_sets_marks_and_negations_read_and_keep_the_v1_vocabulary() {
+    let labels = |latex: &str| -> Vec<String> {
+        layout_formula_latex(latex, 1, &FormulaOptions::default())
+            .unwrap()
+            .symbols
+            .into_iter()
+            .map(|s| s.label)
+            .collect()
+    };
+    for form in [
+        "\\mathbb{N}",
+        "\\mathbb{Z}",
+        "\\mathbb{D}",
+        "\\mathbb{Q}",
+        "\\mathbb{R}",
+        "\\mathbb{C}",
+        "\\setminus",
+        "\\Colon",
+        "\\nabla",
+        "\\Kappa",
+        "\\oint",
+        "\\sec",
+        "\\csc",
+        "\\nsubset",
+        "\\nsubseteq",
+        "\\nsupset",
+        "\\nsupseteq",
+        "\\nless",
+        "\\ngtr",
+        "\\nleq",
+        "\\ngeq",
+        "\\napprox",
+        "\\nRightarrow",
+        "\\nLeftrightarrow",
+    ] {
+        assert!(formula_forms().any(|l| l == form), "{form}");
+        assert!(!formula_labels().any(|l| l == form), "{form} is not in v1");
+        for options in pens() {
+            for seed in 0..3 {
+                let gesture = layout_formula_latex(&format!("a{form} b"), seed, &options)
+                    .unwrap_or_else(|e| panic!("{form}: {e:?}"));
+                check_strokes(&gesture);
+            }
+        }
+    }
+    // The number sets: \mathbb, its characters, and back.
+    assert_eq!(labels("x\\in\\mathbb{R}")[2], "\\mathbb{R}");
+    assert_eq!(labels("\\mathbb N")[0], "\\mathbb{N}");
+    assert_eq!(labels("ℤ")[0], "\\mathbb{Z}");
+    assert_eq!(
+        formula_latex(&parse_formula_latex("\\mathbb{Q}").unwrap()),
+        "\\mathbb{Q}"
+    );
+    // A \mathbb letter without a number set is the plain capital.
+    assert_eq!(labels("\\mathbb{E}"), ["E"]);
+    // ℝ is the letter and one more stroke, as tall as a capital.
+    for options in pens() {
+        let gesture = layout_formula_latex("\\mathbb{R}R", 1, &options).unwrap();
+        let (bb, r) = (bounds(&gesture, 0), bounds(&gesture, 1));
+        assert!(((bb.3 - bb.2) - (r.3 - r.2)).abs() < 0.25 * FORMULA_X_HEIGHT);
+    }
+    // Negations: \not before a relation, the characters, the commands.
+    for (source, form) in [
+        ("A\\not\\subset B", "\\nsubset"),
+        ("A⊈B", "\\nsubseteq"),
+        ("x\\not<y", "\\nless"),
+        ("x\\not\\geqslant y", "\\ngeq"),
+        ("x\\nleq y", "\\nleq"),
+        ("a\\not\\approx b", "\\napprox"),
+        ("P\\not\\implies Q", "\\nRightarrow"),
+        ("A\\smallsetminus B", "\\setminus"),
+    ] {
+        assert_eq!(labels(source)[1], form, "{source}");
+    }
+    assert!(parse_formula_latex("a\\not\\equiv b").is_err());
+}
+
+#[test]
+fn marks_over_a_letter_are_written_after_it_and_clear_it() {
+    let h = FORMULA_X_HEIGHT;
+    for options in pens() {
+        for seed in 0..6 {
+            for (latex, strokes) in [
+                ("\\bar{z}", 1usize),
+                ("\\hat{u}", 1),
+                ("\\tilde{x}", 1),
+                ("\\dot{x}", 1),
+                ("\\ddot{x}", 2),
+                ("\\widehat{ABC}", 1),
+            ] {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                check_strokes(&gesture);
+                let mark = gesture.symbols.len() as u32;
+                let mark = (0..mark)
+                    .find(|&i| gesture.symbols[i as usize].label.starts_with("\\"))
+                    .unwrap();
+                assert_eq!(strokes_of(&gesture, mark).len(), strokes, "{latex}");
+                // Written last, above the letters.
+                let last = gesture.points.last().unwrap();
+                assert_eq!(last.letter, mark, "{latex}");
+                let over = bounds(&gesture, mark);
+                for i in 0..gesture.symbols.len() as u32 {
+                    if i != mark {
+                        assert!(over.3 < bounds(&gesture, i).2, "{latex} seed {seed}");
+                    }
+                }
+                // Close to them: about the gap of an arrow.
+                let top = (0..gesture.symbols.len() as u32)
+                    .filter(|&i| i != mark)
+                    .map(|i| bounds(&gesture, i).2)
+                    .fold(f64::MAX, f64::min);
+                assert!(top - over.3 < 0.6 * h, "{latex} seed {seed}");
+            }
+        }
+    }
+    assert_eq!(
+        formula_latex(&parse_formula_latex("\\widehat{AB}").unwrap()),
+        "\\hat { A B }"
+    );
+}
+
+#[test]
+fn some_writers_add_the_vector_arrows_last() {
+    let mut late = 0;
+    let options = FormulaOptions {
+        ductus: Ductus::Seeded,
+        ..FormulaOptions::default()
+    };
+    for seed in 0..40 {
+        let gesture =
+            layout_formula_latex("\\vec{u}+\\vec{v}=\\overrightarrow{AB}", seed, &options).unwrap();
+        let arrow = |i: u32| {
+            matches!(
+                gesture.symbols[i as usize].label.as_str(),
+                "\\vec" | "\\overrightarrow"
+            )
+        };
+        let order: Vec<u32> = gesture
+            .points
+            .iter()
+            .filter(|p| p.pen_down == 0)
+            .map(|p| p.letter)
+            .collect();
+        let first_arrow = order.iter().position(|&i| arrow(i)).unwrap();
+        if order[first_arrow..].iter().all(|&i| arrow(i)) {
+            late += 1;
+        } else {
+            // In place: each arrow right after its letters.
+            assert!(arrow(order[1]) || arrow(order[2]), "seed {seed}");
+        }
+    }
+    assert!((4..=20).contains(&late), "{late} of 40 late");
+    // The teaching default writes each arrow with its letters.
+    let gesture = layout_formula_latex("\\vec{u}+\\vec{v}", 3, &FormulaOptions::default()).unwrap();
+    let first_mark = gesture.points.iter().position(|p| p.letter == 0).unwrap();
+    let plus = gesture.points.iter().position(|p| p.letter == 2).unwrap();
+    assert!(first_mark < plus);
 }
