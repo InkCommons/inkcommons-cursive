@@ -71,7 +71,29 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
             }
             c => Token::Char(c),
         };
-        out.push((at, token));
+        // `\doubleprime` and ″ (‴) are two (three) primes. After `^` or `_`
+        // they are the script's one argument, so they become a group:
+        // `f^\doubleprime` reads as `f^{\prime\prime}`.
+        let primes = match &token {
+            Token::Command(name) if name == "doubleprime" => 2,
+            Token::Char('″') => 2,
+            Token::Char('‴') => 3,
+            _ => 0,
+        };
+        if primes == 0 {
+            out.push((at, token));
+            continue;
+        }
+        let script = matches!(out.last(), Some((_, Token::Sup | Token::Sub)));
+        if script {
+            out.push((at, Token::Open));
+        }
+        for _ in 0..primes {
+            out.push((at, Token::Command("prime".into())));
+        }
+        if script {
+            out.push((at, Token::Close));
+        }
     }
     Ok(out)
 }

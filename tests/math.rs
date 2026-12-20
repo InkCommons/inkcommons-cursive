@@ -967,6 +967,49 @@ fn primes_sit_at_the_top_right_of_their_base() {
 }
 
 #[test]
+fn double_and_triple_primes_are_written_as_primes() {
+    // The editor's ″ key: `^{\doubleprime}`, `^\doubleprime` or ″ itself.
+    for (alias, primes) in [
+        ("f^{\\doubleprime}(x)", "f^{\\prime\\prime}(x)"),
+        ("f^\\doubleprime (x)", "f^{\\prime\\prime}(x)"),
+        ("f_\\doubleprime", "f_{\\prime\\prime}"),
+        ("f\u{2033}(x)", "f''(x)"),
+        ("y\\doubleprime", "y''"),
+        ("f^\u{2033}", "f^{\\prime\\prime}"),
+        ("f\u{2034}", "f'''"),
+    ] {
+        let read = parse_formula_latex(alias).unwrap();
+        assert_eq!(read, parse_formula_latex(primes).unwrap(), "{alias}");
+        for options in pens() {
+            for seed in 0..4 {
+                let a = layout_formula_latex(alias, seed, &options).unwrap();
+                let b = layout_formula_latex(primes, seed, &options).unwrap();
+                assert_eq!(format!("{a:?}"), format!("{b:?}"), "{alias} seed {seed}");
+            }
+        }
+    }
+    assert_eq!(
+        formula_latex(&parse_formula_latex("f^{\\doubleprime}").unwrap()),
+        "f ^ { ' ' }"
+    );
+    assert_eq!(
+        formula_latex(&parse_formula_latex("y\\doubleprime").unwrap()),
+        "y ' '"
+    );
+    // Three primes, the editor's way: three strokes.
+    for options in pens() {
+        let gesture = layout_formula_latex("f^{\\prime\\prime\\prime}(x)", 3, &options).unwrap();
+        let primes: Vec<u32> = (0..gesture.symbols.len() as u32)
+            .filter(|&i| gesture.symbols[i as usize].label == "'")
+            .collect();
+        assert_eq!(primes.len(), 3);
+        for p in primes {
+            assert_eq!(strokes_of(&gesture, p).len(), 1);
+        }
+    }
+}
+
+#[test]
 fn vector_arrows_are_written_after_their_letters_and_clear_them() {
     let h = FORMULA_X_HEIGHT;
     for options in pens() {
