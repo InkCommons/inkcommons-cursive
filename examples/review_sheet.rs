@@ -296,6 +296,30 @@ const SHEET: &[(&str, &[&str])] = &[
             "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}=ad-bc",
         ],
     ),
+    (
+        "Number sets and more marks",
+        &[
+            "\\mathbb{N}\\subset\\mathbb{Z}\\subset\\mathbb{D}\\subset\\mathbb{Q}\\subset\\mathbb{R}\\subset\\mathbb{C}",
+            "x\\in\\mathbb{R}\\setminus\\{0\\}",
+            "\\forall n\\in\\mathbb{N}",
+            "\\bar{z}=a-ib",
+            "\\hat{u}",
+            "\\widehat{ABC}",
+            "\\tilde{x}",
+            "\\dot{x}=v",
+            "\\ddot{x}=-\\omega^2x",
+            "\\oint_C f\\,dz",
+            "\\nabla f",
+            "\\sec x=\\frac{1}{\\cos x}",
+            "\\csc x",
+            "\\Kappa\\kappa",
+            "a:b\\Colon c:d",
+            "A\\not\\subset B",
+            "x\\not\\leq y",
+            "P\\not\\Rightarrow Q",
+            "\\vec{u}+\\vec{v}=\\overrightarrow{AB}",
+        ],
+    ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
 /// starts, its number and an arrow along it.
@@ -303,6 +327,7 @@ const DUCTUS: &[&str] = &[
     "Greek variants",
     "Logic and sets",
     "Greek letters, continued",
+    "Number sets and more marks",
 ];
 
 fn formulas() -> Vec<(&'static str, &'static str)> {
@@ -457,7 +482,7 @@ fn token(label: &str) -> String {
     let symbol = |s: &str| format!("<mo>{s}</mo>");
     match label {
         "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\arcsin" | "\\arccos"
-        | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" => {
+        | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" | "\\sec" | "\\csc" => {
             format!("<mi>{}</mi><mo>&#x2061;</mo>", &label[1..])
         }
         "\\lim" => "<mo movablelimits=\"true\">lim</mo>".into(),
@@ -465,6 +490,29 @@ fn token(label: &str) -> String {
         "\\prod" => symbol("∏"),
         "\\int" => symbol("∫"),
         "\\iint" => symbol("∬"),
+        "\\oint" => symbol("∮"),
+        "\\setminus" => symbol("∖"),
+        "\\Colon" => symbol("∷"),
+        "\\nabla" => "<mi>∇</mi>".into(),
+        "\\Kappa" => "<mi mathvariant=\"normal\">Κ</mi>".into(),
+        "\\nsubset" => symbol("⊄"),
+        "\\nsubseteq" => symbol("⊈"),
+        "\\nsupset" => symbol("⊅"),
+        "\\nsupseteq" => symbol("⊉"),
+        "\\nless" => symbol("≮"),
+        "\\ngtr" => symbol("≯"),
+        "\\nleq" => symbol("≰"),
+        "\\ngeq" => symbol("≱"),
+        "\\napprox" => symbol("≉"),
+        "\\nRightarrow" => symbol("⇏"),
+        "\\nLeftrightarrow" => symbol("⇎"),
+        // The letters themselves: browsers ignore `mathvariant`.
+        "\\mathbb{N}" => "<mi>ℕ</mi>".into(),
+        "\\mathbb{Z}" => "<mi>ℤ</mi>".into(),
+        "\\mathbb{D}" => "<mi>𝔻</mi>".into(),
+        "\\mathbb{Q}" => "<mi>ℚ</mi>".into(),
+        "\\mathbb{R}" => "<mi>ℝ</mi>".into(),
+        "\\mathbb{C}" => "<mi>ℂ</mi>".into(),
         "\\iiint" => symbol("∭"),
         "\\Rightarrow" => symbol("⇒"),
         "\\Leftarrow" => symbol("⇐"),
@@ -725,9 +773,14 @@ fn accent(node: &FormulaNode) -> String {
         "\\overleftarrow" => ("←", false),
         "\\overline" => ("‾", false),
         "\\underline" => ("_", true),
+        "\\bar" => ("¯", false),
+        "\\hat" => ("^", false),
+        "\\tilde" => ("~", false),
+        "\\dot" => ("˙", false),
+        "\\ddot" => ("¨", false),
         _ => ("→", false),
     };
-    let stretchy = if tokens[0] == "\\vec" {
+    let stretchy = if matches!(tokens[0], "\\vec" | "\\bar" | "\\dot" | "\\ddot") {
         "false"
     } else {
         "true"

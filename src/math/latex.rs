@@ -81,10 +81,26 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
         if let Some((_, Token::Command(not))) = out.last() {
             if not == "not" {
                 let negated = match &token {
-                    Token::Command(name) if name == "in" => Some("notin"),
-                    Token::Command(name) if name == "ni" || name == "owns" => Some("notni"),
-                    Token::Command(name) if name == "exists" => Some("nexists"),
+                    Token::Command(name) => match name.as_str() {
+                        "in" => Some("notin"),
+                        "ni" | "owns" => Some("notni"),
+                        "exists" => Some("nexists"),
+                        "subset" => Some("nsubset"),
+                        "subseteq" => Some("nsubseteq"),
+                        "supset" => Some("nsupset"),
+                        "supseteq" => Some("nsupseteq"),
+                        "lt" => Some("nless"),
+                        "gt" => Some("ngtr"),
+                        "le" | "leq" | "leqslant" => Some("nleq"),
+                        "ge" | "geq" | "geqslant" => Some("ngeq"),
+                        "approx" => Some("napprox"),
+                        "Rightarrow" | "implies" => Some("nRightarrow"),
+                        "Leftrightarrow" | "iff" => Some("nLeftrightarrow"),
+                        _ => None,
+                    },
                     Token::Char('=') => Some("neq"),
+                    Token::Char('<') => Some("nless"),
+                    Token::Char('>') => Some("ngtr"),
                     _ => None,
                 };
                 if let Some(negated) = negated {
@@ -213,6 +229,27 @@ fn label(token: &Token) -> Option<String> {
                 '∂' => "\\partial".to_string(),
                 '∬' => "\\iint".to_string(),
                 '∭' => "\\iiint".to_string(),
+                'ℕ' => "\\mathbb{N}".to_string(),
+                'ℤ' => "\\mathbb{Z}".to_string(),
+                '𝔻' => "\\mathbb{D}".to_string(),
+                'ℚ' => "\\mathbb{Q}".to_string(),
+                'ℝ' => "\\mathbb{R}".to_string(),
+                'ℂ' => "\\mathbb{C}".to_string(),
+                '∖' => "\\setminus".to_string(),
+                '∷' => "\\Colon".to_string(),
+                '∇' => "\\nabla".to_string(),
+                '∮' => "\\oint".to_string(),
+                '⊄' => "\\nsubset".to_string(),
+                '⊈' => "\\nsubseteq".to_string(),
+                '⊅' => "\\nsupset".to_string(),
+                '⊉' => "\\nsupseteq".to_string(),
+                '≮' => "\\nless".to_string(),
+                '≯' => "\\ngtr".to_string(),
+                '≰' => "\\nleq".to_string(),
+                '≱' => "\\ngeq".to_string(),
+                '≉' => "\\napprox".to_string(),
+                '⇏' => "\\nRightarrow".to_string(),
+                '⇎' => "\\nLeftrightarrow".to_string(),
                 c => c.to_string(),
             };
             return formula_forms().any(|l| l == text).then_some(text);
@@ -250,6 +287,9 @@ fn label(token: &Token) -> Option<String> {
         "owns" => "ni",
         "varnothing" => "emptyset",
         "varUpsilon" => "Upsilon",
+        "smallsetminus" => "setminus",
+        "nleqslant" | "nle" => "nleq",
+        "ngeqslant" | "nge" => "ngeq",
         // `\|` and `\Vert`: a norm bar, opening or closing by its place.
         "|" | "Vert" => return Some("\\Vert".into()),
         "exponentialE" => return Some("e".into()),
@@ -427,6 +467,20 @@ impl Parser {
             }
             Token::Command(name) if transparent(&name) => {
                 let row = self.argument(depth + 1)?;
+                // ℕ ℤ 𝔻 ℚ ℝ ℂ: the double-struck letters of the number sets.
+                if name == "mathbb" {
+                    if let [FormulaNode::Symbol {
+                        label,
+                        sub: None,
+                        sup: None,
+                    }] = row.as_slice()
+                    {
+                        let form = format!("\\mathbb{{{label}}}");
+                        if formula_forms().any(|l| l == form) {
+                            return Ok(vec![FormulaNode::symbol(&form)]);
+                        }
+                    }
+                }
                 // `\operatorname{sin}`, `\mathrm{ln}`: the function's own label.
                 let word: Option<String> = row
                     .iter()
@@ -451,7 +505,16 @@ impl Parser {
                 }
                 Ok(row)
             }
-            Token::Command(name) if is_accent(&format!("\\{name}")) => {
+            Token::Command(name)
+                if is_accent(&format!("\\{name}"))
+                    || matches!(name.as_str(), "widehat" | "widetilde") =>
+            {
+                // One form per mark: `\widehat` is `\hat`, `\widetilde` `\tilde`.
+                let name = match name.as_str() {
+                    "widehat" => "hat".to_string(),
+                    "widetilde" => "tilde".to_string(),
+                    _ => name,
+                };
                 let mut body = self.argument(depth + 1)?;
                 // `\vec{i}` and `\vec{j}`: the dotless letters under the arrow.
                 if name == "vec" {
