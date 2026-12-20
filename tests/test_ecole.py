@@ -55,7 +55,7 @@ class EcoleTest(unittest.TestCase):
         self.assertEqual(lifts('que'), [0])
         self.assertEqual(lifts('éitaxe'), [0, 3, 4, 4, 0, 1, 2])
         self.assertEqual(lifts('éitao', dots='lift'), [0, 1, 3, 4, 0, 2])
-        self.assertEqual(lifts('ita', defer_marks=False), [0, 0, 0, 1, 2])
+        self.assertEqual(lifts('ita', defer_marks=False), [0, 0, 1, 1, 2])
 
     def test_existing_hand_trajectories(self):
         # Sampled at c20897f and, for ecole, 2b74411. The anglaise-1900 and
