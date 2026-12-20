@@ -307,7 +307,9 @@ pub fn formula_labels() -> impl Iterator<Item = &'static str> {
 /// the vocabulary v2 draft, the composition ring `\circ`, and the vector
 /// notation of the v2 draft: marks over a group (`\vec`, `\overrightarrow`…),
 /// `\wedge`, `\perp`, the norm bars `\lVert` and `\rVert`, the dotless
-/// `\imath` and `\jmath`, `;`, `:` and `\ast`. None of these is in v1, so
+/// `\imath` and `\jmath`, `;`, `:` and `\ast`, and the logic, set and
+/// calculus symbols of the v2 draft (`\Rightarrow`, `\exists`, `\in`,
+/// `\cup`, `\subset`, `\partial`, `\iint`, `\arcsin`…). None of these is in v1, so
 /// synthetic training data leaves them out until the vocabulary has their
 /// classes. A variant's
 /// symbol keeps the label of its letter in v1 (`formula_truth`), so
@@ -341,6 +343,39 @@ const FORMS: &[&str] = &[
     "\\ast",
     ";",
     ":",
+    "\\Rightarrow",
+    "\\Leftarrow",
+    "\\Leftrightarrow",
+    "\\leftarrow",
+    "\\leftrightarrow",
+    "\\mapsto",
+    "\\exists",
+    "\\nexists",
+    "\\forall",
+    "\\neg",
+    "\\in",
+    "\\notin",
+    "\\ni",
+    "\\notni",
+    "\\cup",
+    "\\cap",
+    "\\vee",
+    "\\subset",
+    "\\supset",
+    "\\subseteq",
+    "\\supseteq",
+    "\\complement",
+    "\\emptyset",
+    "\\partial",
+    "\\iint",
+    "\\iiint",
+    "\\arcsin",
+    "\\arccos",
+    "\\arctan",
+    "\\sinh",
+    "\\cosh",
+    "\\tanh",
+    "\\cot",
 ];
 
 /// Every label the layout accepts in a tree: `formula_labels` and the
@@ -461,6 +496,11 @@ struct Numbering {
     /// The form drawn for each symbol, `\varphi` for a `\phi` written φ.
     forms: Vec<String>,
     edges: Vec<FormulaEdge>,
+}
+
+/// ∫, ∬ and ∭: bounds at the foot and the hook, a d spaced before.
+fn is_integral(label: &str) -> bool {
+    matches!(label, "\\int" | "\\iint" | "\\iiint")
 }
 
 fn takes_limits(label: &str) -> bool {
@@ -857,7 +897,7 @@ impl Layout<'_> {
                     if { let l = self.label(*index); l.len() == 1 && l.as_bytes()[0].is_ascii_alphabetic() });
                 plain(&nodes[i]).as_deref() == Some("d")
                     && nodes.get(i + 1).is_some_and(letter)
-                    && nodes[..i].iter().any(|n| matches!(n, Numbered::Symbol { index, .. } if self.label(*index) == "\\int"))
+                    && nodes[..i].iter().any(|n| matches!(n, Numbered::Symbol { index, .. } if is_integral(&self.label(*index))))
             })
             .collect();
         let mut row: Option<Ink> = None;
@@ -984,14 +1024,14 @@ impl Layout<'_> {
         let strokes = if let Some((_, variants)) = glyphs::large(&label) {
             let variant = self.habit(&label, variants.len());
             self.symbols[index as usize].variant = variant as u8;
-            let (height, axis) = if label == "\\int" {
+            let (height, axis) = if is_integral(&label) {
                 (INTEGRAL_HEIGHT, -INTEGRAL_AXIS * H)
             } else {
                 (1.1, AXIS)
             };
             // The integral leans by itself as much as the pen's shear leaves
             // to reach INTEGRAL_LEAN.
-            let lean = if label == "\\int" {
+            let lean = if is_integral(&label) {
                 (INTEGRAL_LEAN - self.options.pen.slant / self.options.pen.width).max(0.)
             } else {
                 0.
@@ -1010,8 +1050,17 @@ impl Layout<'_> {
                     let mut strokes =
                         grid_strokes(path, |x, y| (x * K * size, (y - 10.) * K * size));
                     // Greek capitals and digits as tall as the Latin ones.
-                    let capital = label.starts_with('\\')
-                        && label[1..].starts_with(|c: char| c.is_ascii_uppercase());
+                    let capital = (label.starts_with('\\')
+                        && label[1..].starts_with(|c: char| c.is_ascii_uppercase()))
+                        || matches!(
+                            label.as_str(),
+                            "\\exists"
+                                | "\\nexists"
+                                | "\\forall"
+                                | "\\complement"
+                                | "\\emptyset"
+                                | "\\partial"
+                        );
                     if capital || (label.len() == 1 && label.as_bytes()[0].is_ascii_digit()) {
                         capital_height(&mut strokes, CAPITAL * size);
                     }
@@ -1090,10 +1139,17 @@ impl Layout<'_> {
                     centre - (ink.x0 + ink.x1) / 2.,
                     base.bottom + 0.2 * H * scale - ink.top,
                 );
-            } else if label == "\\int" {
+            } else if is_integral(&label) {
                 // Just right of the foot end of the stroke.
                 // Under the foot, starting just right of the foot end.
-                let foot = *base.items[0].points.last().expect("the sign has ink");
+                // The last sign's foot: ∬ takes its bounds after both.
+                let foot = *base
+                    .items
+                    .last()
+                    .expect("the sign has ink")
+                    .points
+                    .last()
+                    .expect("the sign has ink");
                 let top =
                     base.bottom + INTEGRAL_LOWER_CLEAR * H * scale + self.jitter(0.04 * H * scale);
                 let middle = top + (ink.bottom - ink.top) / 2.;
@@ -1133,9 +1189,9 @@ impl Layout<'_> {
                     centre - (ink.x0 + ink.x1) / 2.,
                     base.top - 0.2 * H * scale - ink.bottom,
                 );
-            } else if label == "\\int" {
+            } else if is_integral(&label) {
                 // Just right of the top hook end of the stroke.
-                let hook = base.items[0].points[0];
+                let hook = base.items.last().expect("the sign has ink").points[0];
                 let y = hook.1 - INTEGRAL_UPPER_RISE * H * scale + self.jitter(0.05 * H * scale);
                 let x = hook.0 + INTEGRAL_UPPER_X * H * scale + self.unlean(y - hook.1);
                 ink.translate(x - ink.x0, y - (ink.top + ink.bottom) / 2.);
@@ -1352,7 +1408,13 @@ fn extra_spacing(label: &str) -> f64 {
         "=" | "\\neq" | "<" | ">" | "\\leq" | "\\geq" | "\\approx" => RELATION_SPACE,
         "+" | "-" | "\\pm" | "\\times" | "\\div" | "\\to" | "\\circ" | "\\wedge" | "\\ast"
         | ":" => OPERATOR_SPACE,
-        "\\perp" => RELATION_SPACE,
+        "\\perp" | "\\Rightarrow" | "\\Leftarrow" | "\\Leftrightarrow" | "\\in" | "\\notin"
+        | "\\ni" | "\\notni" | "\\subset" | "\\supset" | "\\subseteq" | "\\supseteq" => {
+            RELATION_SPACE
+        }
+        "\\leftarrow" | "\\leftrightarrow" | "\\mapsto" | "\\cup" | "\\cap" | "\\vee" => {
+            OPERATOR_SPACE
+        }
         // The French interval and coordinate separator: [0 ; 1], (x ; y).
         ";" => SEMICOLON_SPACE,
         _ => 0.,
