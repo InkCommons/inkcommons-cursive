@@ -223,6 +223,39 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
             14.,
             &["0 1 q 1 0 14 0;2 2 c -2 12 6 12 7 5 c 8 12 16 12 12 2"],
         ),
+        // The rest of the lowercase alphabet, each in one stroke unless
+        // noted; ζ and ξ rise to the ascender and sink below the line.
+        "\\zeta" => (
+            9.,
+            &["1 -9 q 4 -7 8 -9.5 q 0 -2 1 5 c 1.5 10 8 8 7.5 12.5 q 7 15 4.5 15"],
+        ),
+        "\\eta" => (10., &["0 1.5 q 1.5 0 2 2 2 10 2 4 c 3 -1 9 -1 9 4 9 18"]),
+        "\\iota" => (5., &["1.5 0 1.5 7.5 q 1.5 10.5 4.5 9.5"]),
+        // κ: the stem, then the arm in to the stem and out to the foot.
+        "\\kappa" => (9., &["1 0 1 10;9 0.5 1 6 9 10"]),
+        // ϰ: a stem hooked at the top and bent out to the right foot, then
+        // the arm, which loops by the stem and runs out low on the left:
+        // never two back-to-back arcs like the round x.
+        "\\varkappa" => (
+            10.,
+            &["0.5 1.5 q 2 -0.5 3 2 c 4 6 5 9 9.5 9.5;9.5 0.5 q 4 2 4.5 5 q 6.5 7 3 7.5 q 1 8 0 10.5"],
+        ),
+        "\\nu" => (9., &["0 1 q 2 0 3 3 5 10 q 9 5 9 0"]),
+        "\\xi" => (
+            9.,
+            &["2 -9.5 q 5 -7 8 -10 q 1 -8 2 -3.5 q 4 -1.5 7 -2 q 0 0 1 5 c 1.5 10 8 8 7.5 12.5 q 7 15 4.5 15"],
+        ),
+        "\\upsilon" => (10., &["0 1.5 q 1.5 0 1.5 3 c 1.5 11 9.5 11 9.5 3 q 9.5 0 8 0"]),
+        // χ: the long curved stroke below the line, then the cross bar.
+        "\\chi" => (10., &["0 0.5 q 2 -1 3 2 7 15 q 8 17 10 15;9.5 0 0.5 15"]),
+        // ο: a round o, anticlockwise from its top, no joins.
+        "\\omicron" => (10., &["5 0 c -1 0 -1 10 5 10 c 11 10 11 0 5 0"]),
+        "\\Xi" => (12., &["1 -10 11 -10;2.5 0 9.5 0;0 10 12 10"]),
+        // Υ: the left arm curls into the stem, then the right arm.
+        "\\Upsilon" => (
+            12.,
+            &["0 -8 q 1 -10 3 -10 q 6 -10 6 -4 6 10;6 -4 q 6 -10 9 -10 q 11 -10 12 -8"],
+        ),
         "\\Delta" => (13., &["0 10 6.5 -10 13 10 0 10"]),
         "\\Gamma" => (11., &["2 -10 2 10;2 -10 11 -10", "2 10 2 -10 11 -10"]),
         "\\Theta" => (

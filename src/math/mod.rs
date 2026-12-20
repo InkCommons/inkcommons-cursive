@@ -376,6 +376,18 @@ const FORMS: &[&str] = &[
     "\\cosh",
     "\\tanh",
     "\\cot",
+    "\\zeta",
+    "\\eta",
+    "\\iota",
+    "\\kappa",
+    "\\varkappa",
+    "\\nu",
+    "\\xi",
+    "\\upsilon",
+    "\\chi",
+    "\\omicron",
+    "\\Xi",
+    "\\Upsilon",
 ];
 
 /// Every label the layout accepts in a tree: `formula_labels` and the
