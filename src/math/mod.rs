@@ -1402,7 +1402,8 @@ impl Layout<'_> {
             .map(|(_, v)| v)
             .unwrap_or(&[]);
         let cursive = glyphs::cursive(&label);
-        let count = fixed.len() + cursive.is_some() as usize;
+        let after = cursive.map_or(&[][..], |_| glyphs::after_cursive(&label));
+        let count = fixed.len() + cursive.is_some() as usize + after.len();
         let strokes = if let Some((_, variants)) = glyphs::large(&label) {
             let variant = self.habit(&label, variants.len());
             self.symbols[index as usize].variant = variant as u8;
@@ -1437,10 +1438,14 @@ impl Layout<'_> {
             }
         } else if count > 0 {
             // Letters and digits with their own variants keep the cursive
-            // form as the last variant.
+            // form after them; forms listed after the cursive one follow it.
             let variant = self.habit(&label, count);
             self.symbols[index as usize].variant = variant as u8;
-            match fixed.get(variant) {
+            let path = match variant.checked_sub(fixed.len() + 1) {
+                Some(extra) => after.get(extra),
+                None => fixed.get(variant),
+            };
+            match path {
                 Some(path) => {
                     let mut strokes =
                         grid_strokes(path, |x, y| (x * K * size, (y - 10.) * K * size));
