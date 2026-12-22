@@ -438,15 +438,15 @@ fn model_a_f_closes_its_lower_loop_on_the_stem() {
 }
 
 #[test]
-fn ecole_starts_m_n_p_halfway_up_and_keeps_incoming_joins() {
+fn ecole_starts_arches_halfway_up_and_keeps_incoming_joins() {
     let hand = FrenchHand::Ecole;
-    let path = draw(hand, "m n p");
+    let path = draw(hand, "m n p v w z");
     let starts: Vec<_> = path.iter().filter(|p| p.pen_down == 0).collect();
-    assert_eq!(starts.len(), 3);
+    assert_eq!(starts.len(), 6);
     for p in starts {
         close(p.y, -BODY / 2.);
     }
-    for letter in ["m", "n", "p"] {
+    for letter in ["m", "n", "p", "v", "w", "z"] {
         let path = draw(hand, letter);
         let peak = path.iter().position(|p| p.y < -0.95 * BODY).unwrap();
         assert!(path[..=peak]
@@ -465,4 +465,38 @@ fn ecole_starts_m_n_p_halfway_up_and_keeps_incoming_joins() {
         }
     }
     close(draw(hand, "s")[0].y, 0.);
+}
+
+#[test]
+fn lined_school_variants_fit_the_same_body_and_detach_block_initials() {
+    for compact in [false, true] {
+        let top = if compact { 2. } else { 3. };
+        for block in [false, true] {
+            let model = SchoolFeatures::lined(compact, block);
+            let mut pen = model.pen();
+            pen.variation = 0.;
+            let draw = |word: &str| {
+                inkcommons_cursive::layout_school_with_options(
+                    word,
+                    7,
+                    &pen,
+                    &FrenchStyle::default(),
+                    &model,
+                )
+                .unwrap()
+            };
+            let peak = |word: &str| draw(word).iter().map(height).fold(0., f64::max);
+            assert!((peak("l") - top).abs() < 0.04);
+            assert!((peak("A") - top).abs() < 0.16);
+            assert!((peak("o") - 1.).abs() < 0.04);
+            for c in ["p", "q", "g", "z"] {
+                let depth = -draw(c).iter().map(height).fold(0., f64::min);
+                assert!((depth - (top - 1.)).abs() < 0.04, "{c} {depth}");
+            }
+            assert_eq!(
+                draw("Lu").iter().find(|p| p.letter == 1).unwrap().pen_down,
+                u8::from(!block)
+            );
+        }
+    }
 }
