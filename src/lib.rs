@@ -36,9 +36,9 @@ pub use writer::{Crossbar, HandPosition, Handedness, Writer};
 
 pub use handwriting::{
     layout_french, layout_french_hand, layout_french_with_marks, layout_french_writer,
-    layout_school, layout_school_with_options, layout_text, layout_text_with_options,
-    CursiveOptions, FrenchStyle, Gesture, LayoutError, MarkSchedule, MarkSpan, MarkTiming,
-    PenPoint,
+    layout_school, layout_school_with_marks, layout_school_with_options, layout_text,
+    layout_text_with_options, CursiveOptions, FrenchStyle, Gesture, LayoutError, MarkSchedule,
+    MarkSpan, MarkTiming, PenPoint,
 };
 
 use std::collections::{BTreeMap, HashSet};

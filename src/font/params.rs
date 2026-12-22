@@ -11,6 +11,10 @@ pub const PRESETS: &[&str] = &[
     "ronde",
     "manuscript",
     "ecole",
+    "ecole-lined",
+    "ecole-compact",
+    "ecole-block",
+    "ecole-block-compact",
     "anglaise-1900",
     "traditionnelle",
     "eduscol-2013-a",
@@ -72,7 +76,15 @@ impl Default for FontParams {
 
 impl FontParams {
     pub fn preset(name: &str) -> Result<Self, &'static str> {
+        let lined = match name {
+            "ecole-lined" => Some(SchoolFeatures::lined(false, false)),
+            "ecole-compact" => Some(SchoolFeatures::lined(true, false)),
+            "ecole-block" => Some(SchoolFeatures::lined(false, true)),
+            "ecole-block-compact" => Some(SchoolFeatures::lined(true, true)),
+            _ => None,
+        };
         let hand = match name {
+            _ if lined.is_some() => FrenchHand::Ecole,
             "marelle" => FrenchHand::Ecole,
             "seyes" => FrenchHand::Traditionnelle,
             "ecriture-a" => FrenchHand::Eduscol2013A,
@@ -81,7 +93,7 @@ impl FontParams {
             _ => FrenchHand::from_name(name).ok_or("Unknown preset")?,
         };
         let pen = hand.pen();
-        let school = hand.school_features();
+        let school = lined.or_else(|| hand.school_features());
         let title = name
             .split('-')
             .map(|s| s[..1].to_uppercase() + &s[1..])

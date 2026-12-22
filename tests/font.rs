@@ -146,7 +146,10 @@ fn capital_modes_are_part_of_the_font() {
         OrnateCapitals,
     };
     for name in PRESETS {
-        let expected = if name.starts_with("eduscol-") || name.starts_with("ecriture-") {
+        let expected = if name.starts_with("eduscol-")
+            || name.starts_with("ecriture-")
+            || name.starts_with("ecole-block")
+        {
             Capitals::Plain
         } else {
             Capitals::Ornate
@@ -280,5 +283,26 @@ fn lowercase_follows_a_detached_capital_like_the_player() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn lined_school_settings_round_trip_without_changing_letter_width() {
+    for name in [
+        "ecole-lined",
+        "ecole-compact",
+        "ecole-block",
+        "ecole-block-compact",
+    ] {
+        let font = FontParams::preset(name).unwrap();
+        assert_eq!(
+            font.school,
+            inkcommons_cursive::SchoolFeatures::lined(
+                name.ends_with("compact"),
+                name.contains("block")
+            )
+        );
+        assert_eq!(font.letter_width, 1.);
+        assert_eq!(FontParams::from_query(&font.to_query()).unwrap(), font);
     }
 }

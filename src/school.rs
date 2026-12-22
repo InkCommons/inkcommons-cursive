@@ -7,7 +7,7 @@ pub enum LeadIn {
     Baseline,
     MidHeight,
     None,
-    /// Start m, n and p at half the body height and other approaches on the baseline.
+    /// Start m, n, p, v, w and z at half the body height and other approaches on the baseline.
     Ecole,
 }
 
@@ -152,6 +152,26 @@ impl Default for SchoolFeatures {
 }
 
 impl SchoolFeatures {
+    /// École for ruled paper, with one interline per lowercase body.
+    /// Full loops occupy three interlines above and two below the baseline.
+    /// Compact loops occupy two above and one below. Block capitals lift
+    /// before the next lowercase letter.
+    pub fn lined(compact: bool, block: bool) -> Self {
+        let upper_height = if compact { 2. } else { 3. };
+        let stem = if compact { 1.5 } else { 2. };
+        Self {
+            proportions: Some(SchoolProportions {
+                upper_height,
+                lower_depth: upper_height - 1.,
+                t_height: stem,
+                d_height: stem,
+            }),
+            print_capitals: block,
+            join_capitals: !block,
+            ..Self::default()
+        }
+    }
+
     /// Model B's f: a hook at the top, a stem with the left hook of g, j and
     /// y, then the bar as a second stroke that carries the join.
     pub(crate) fn hooked_f(&self) -> bool {
@@ -163,7 +183,7 @@ impl SchoolFeatures {
             LeadIn::None
         } else if self.lead_in == LeadIn::Ecole {
             match base {
-                'm' | 'n' | 'p' => LeadIn::MidHeight,
+                'm' | 'n' | 'p' | 'v' | 'w' | 'z' => LeadIn::MidHeight,
                 _ => LeadIn::Baseline,
             }
         } else {

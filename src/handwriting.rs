@@ -478,27 +478,41 @@ pub fn layout_school_with_options(
     style: &FrenchStyle,
     features: &SchoolFeatures,
 ) -> Result<Vec<PenPoint>, LayoutError> {
-    let forms = LetterForms {
-        hand: FrenchHand::Ecole,
-        school: Some(*features),
-    };
-    let writer = Writer::default();
-    let mut ink = plan_latin(
+    Ok(layout_school_with_marks(
         text,
         seed,
         options,
         style,
-        &forms,
-        &writer,
+        features,
+        &Writer::default(),
         MarkSchedule::default(),
-    )?;
+    )?
+    .points)
+}
+
+/// Draw a customized school model with the same writer and mark timing controls
+/// as [`layout_french_with_marks`].
+pub fn layout_school_with_marks(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    features: &SchoolFeatures,
+    writer: &Writer,
+    schedule: MarkSchedule,
+) -> Result<Gesture, LayoutError> {
+    let forms = LetterForms {
+        hand: FrenchHand::Ecole,
+        school: Some(*features),
+    };
+    let mut ink = plan_latin(text, seed, options, style, &forms, writer, schedule)?;
     let nib = if features.contrast == PressureContrast::Pointed {
         FrenchHand::Anglaise
     } else {
         FrenchHand::Ecole
     };
-    dynamics(&mut ink.points, options, nib, writer);
-    Ok(ink.points)
+    dynamics(&mut ink.points, options, nib, *writer);
+    Ok(ink)
 }
 
 pub(crate) fn plan_latin(
@@ -682,6 +696,13 @@ pub(crate) fn plan_with_advance(
         } else if plain && identifier == Some(crate::capitals::PlainToken::Numeric) {
             // Plain capitals are 2.52 units tall, digits 2.
             scale = 2. / 2.52;
+        } else if ch.is_uppercase() && forms.hand == FrenchHand::Ecole {
+            if let Some(ruling) = school
+                .filter(|s| s.join_capitals)
+                .and_then(|s| s.proportions)
+            {
+                scale = ruling.upper_height / if plain { 2.52 } else { 2.74 };
+            }
         }
         baseline = baseline * 0.64 + noise() * 0.026;
         lean = lean * 0.48 + noise() * 0.046;

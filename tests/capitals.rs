@@ -227,3 +227,40 @@ fn measurements_keep_plain_capitals_in_all_french_hands() {
         assert_eq!(measure(Always), measure(Never), "{hand:?}");
     }
 }
+
+#[test]
+fn school_initials_are_ornate_except_in_protected_tokens() {
+    let hand = FrenchHand::Ecole;
+    let draw = |text: &str, mode| {
+        let style = FrenchStyle {
+            ornate_capitals: mode,
+            ..Default::default()
+        };
+        layout_french_hand(text, 7, &hand.pen(), &style, hand).unwrap()
+    };
+    for ch in 'A'..='Z' {
+        let s = ch.to_string();
+        let ink = draw(&s, Always);
+        assert_ne!(ink, draw(&s, Never), "{ch}");
+        assert_eq!(ink, draw(&s, Sentence));
+        assert!(ink.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
+        assert!(ink.windows(2).all(|p| p[0].time_ms < p[1].time_ms));
+    }
+    for text in ["LED", "TP1", "5 V", "70°C"] {
+        assert_eq!(draw(text, Always), draw(text, Never));
+    }
+    assert_eq!(draw("E\u{301}", Always), draw("É", Always));
+    assert_ne!(draw("Ç", Always), draw("C", Always));
+    // The top loop crosses the stem, taking a turn back to the left.
+    for ch in ["C", "G", "L", "S", "T"] {
+        let ink = draw(ch, Always);
+        assert!(
+            ink.windows(2).any(|p| p[0].y < -0.65 && p[1].x < p[0].x),
+            "{ch}"
+        );
+        assert!(
+            ink[0].x < ink.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max) * 0.5,
+            "{ch}"
+        );
+    }
+}

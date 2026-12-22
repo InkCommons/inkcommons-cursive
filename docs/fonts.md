@@ -22,6 +22,11 @@ assert_eq!(FontParams::from_query(&params.to_query()).unwrap(), params);
 
 The ten hands are `connected`, `everyday`, `anglaise`, `ronde`, `manuscript`, `ecole`, `anglaise-1900`, `traditionnelle`, `eduscol-2013-a` and `eduscol-2013-b`. The last five start with school features enabled. The school aliases `marelle`, `seyes`, `ecriture-a` and `ecriture-b` start from École, Traditionnelle, Écriture A and Écriture B respectively. They are synthetic interpretations. The four stylistic presets `light`, `bold`, `compact` and `wide` edit Connected's stroke weight or horizontal scale.
 
+Four ruled École presets pair the same lowercase body with two loop heights and two capital styles.
+Use `ecole-lined` or `ecole-compact` for ornate initials, and `ecole-block` or `ecole-block-compact` for detached block capitals.
+Compact changes the vertical proportions. The separate `compact` preset adjusts the horizontal scale of Connected.
+Ruling is a layout guide. Font files contain letter outlines and no background grid.
+
 ## Settings
 
 Pass `v=1&preset=ecole&slant=0.1&family=My+Notebook` to `from_query`. The preset initializes all settings. Overrides follow in order. The CLI accepts the same keys with double dashes and either underscores or hyphens. Use `true` or `false` for switches.
@@ -29,7 +34,7 @@ Pass `v=1&preset=ecole&slant=0.1&family=My+Notebook` to `from_query`. The preset
 | Keys | Meaning |
 | --- | --- |
 | hand, school_forms | Base French hand and independent school overrides |
-| lead_in, no_lead_in_before, no_join_after | ecole (half height for m, n and p), baseline, mid or none. The web codec accepts the empty group, acdg, acdgoxqœæ, fgjy, gjy, j, q or fgjqy for either exception list. |
+| lead_in, no_lead_in_before, no_join_after | ecole (half height for m, n, p, v, w and z), baseline, mid or none. The web codec accepts the empty group, acdg, acdgoxqœæ, fgjy, gjy, j, q or fgjqy for either exception list. |
 | mid_height_joins, eyelets, upper_loops, broken_upper_loops, lower_loops, lower_hook | School stroke construction |
 | e_form, r_form, s_form, z_form | looped/broken, cursive/script, closed/drop/open/script, looped/script |
 | lift_before_rounds, marks_after_word, join_capitals, print_capitals | School lifts, timing and capitals |
@@ -51,7 +56,7 @@ The planner draws an isolated letter or probes it between neighbours. A precedin
 
 The cmap covers the 155 French study characters including precomposed accents, digits, punctuation, currency and four spaces. Each lowercase default starts after a lift and ends a word. Enable contextual alternates (`calt`) for medial forms and incoming joins. The previous glyph's exit selects the next entry, including after substitutions. École restarts round letters. Écriture B stops after g, j and y and restarts before f, which then joins from its bar. Fixed classes approximate the engine's per-neighbour tangents and overlap before bowls. Wider tracking can separate strokes. Extreme combinations may collide. Unsupported scripts and arbitrary combining marks need a fallback.
 
-Capitals default to ornate except for Écriture A and B and their aliases, which use plain capitals. Choose `--capitals word` to decorate only uppercase letters that start words. In **PARIS**, only the P is ornate. In **l’École**, the apostrophe starts a new word. The cmap supplies ornate capitals and `calt` substitutes plain forms after letters, digits and the li ligature. Applications that disable `calt` show all ornate capitals in this mode. The choice never changes letter case.
+Capitals default to ornate except for the two block presets, Écriture A and B and their aliases, which use plain capitals. Choose `--capitals word` to decorate only uppercase letters that start words. In **PARIS**, only the P is ornate. In **l’École**, the apostrophe starts a new word. The cmap supplies ornate capitals and `calt` substitutes plain forms after letters, digits and the li ligature. Applications that disable `calt` show all ornate capitals in this mode. The choice never changes letter case.
 
 Optional `liga` combines li. When ornate forms are included, `ss01` selects them throughout. The legacy `--ornate false` switch omits them entirely. A school hand with `print_capitals` keeps its own print proportions in plain forms. Explicit ornate and word modes allow ornate forms even in those hands. The `ss02` and `ss03` sets vary e, m, n, o and l in their contextual forms. Select stylistic sets in the consuming app. GPOS `kern` adds space after t before capitals and spaces. It also closes the room of an absent lead-in after a capital that ends with a lift. The first lowercase letter then starts one lift gap after the capital's ink, as in the cursive player. Without `kern` the letter keeps its own left side bearing.
 

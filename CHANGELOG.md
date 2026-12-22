@@ -6,6 +6,8 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod�
 
 ### Added
 
+- **Ruled École variants.** Full and compact loops with ornate or block capitals, four font presets and explicit writer and mark timing controls for customized school hands. Connecting school capitals gain new loops and entry strokes.
+
 - **Units and calculations in French text.** All ten hands write raised ² and ³, ±, ÷, both forms of the inequalities ≤ ≥ ⩽ ⩾ and the micro sign µ.
 
 - **Descending 9 in formulas.** With seeded ductus, a formula writes its 9s either with the cursive form, on the baseline, or with the descending 9 of French handwriting: the loop at digit height, drawn anticlockwise from its top right, then the stem below the baseline, about as deep as the tail of g or y, ending in a small curl to the left. The truth label stays `9`, and one formula keeps one form. The cursive form stays variant 0, so `Ductus::Default` output is unchanged, as is every formula without a 9. With seeded ductus, about half the seeds of a formula with a 9 now draw the descending form.
@@ -13,7 +15,7 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod�
 
 ### Fixed
 
-- **École starts.** Isolated and word-initial m, n and p rise from half the lowercase body height. Joined letters keep the incoming stroke. The new `LeadIn::Ecole` default preserves `LeadIn::Baseline` as an explicit choice. Rust clients that match every variant need to handle the new one.
+- **École starts.** Isolated and word-initial m, n, p, v, w and z rise from half the lowercase body height. Joined letters keep the incoming stroke. The new `LeadIn::Ecole` default preserves `LeadIn::Baseline` as an explicit choice. Rust clients that match every variant need to handle the new one.
 
 - **Acronyms, identifiers and units.** Restore plain, detached capitals in LED, TP1, 5 V and similar labels, even with ornate capitals enabled. Capitals beside digits follow their height. Mixed-case words such as ChatGPT still follow the selected setting.
 
