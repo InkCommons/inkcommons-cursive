@@ -24,6 +24,7 @@ pub use math::{
     FormulaNode, FormulaOptions, FormulaRelation, FormulaSymbol, LatexError, FORMULA_X_HEIGHT,
 };
 mod school;
+pub mod sigma_lognormal;
 pub use school::{
     EForm, LeadIn, PressureContrast, RForm, SForm, SchoolFeatures, SchoolProportions, ZForm,
 };

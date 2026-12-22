@@ -1,5 +1,9 @@
 # InkCommons Cursive
 
+An experimental [Sigma-Lognormal motion API](docs/sigma-lognormal.md) can
+generate synthetic trajectories from explicit commands or approximate an
+existing synthetic text layout. It does not replace the default layouts.
+
 This experimental Rust crate generates French cursive pen paths from text. The Python wrapper loads a local shared library through ctypes. Each letter has a hand-authored sequence of Bézier curves. The layout engine connects adjacent letters, inserts pen lifts and returns to add marks. Time and pressure are synthetic.
 
 ## Try it locally
