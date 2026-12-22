@@ -15,6 +15,8 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod�
 
 ### Fixed
 
+- **École ornate capitals.** Revised A–Z with individual exits, a two-stroke P, distinct B and R bowls and a common oval for O and Q. The ruled and compact variants share the paths. Plain capitals and protected tokens retain their forms.
+
 - **École starts.** Isolated and word-initial m, n, p, v, w and z rise from half the lowercase body height. Joined letters keep the incoming stroke. The new `LeadIn::Ecole` default preserves `LeadIn::Baseline` as an explicit choice. Rust clients that match every variant need to handle the new one.
 
 - **Acronyms, identifiers and units.** Restore plain, detached capitals in LED, TP1, 5 V and similar labels, even with ornate capitals enabled. Capitals beside digits follow their height. Mixed-case words such as ChatGPT still follow the selected setting.
