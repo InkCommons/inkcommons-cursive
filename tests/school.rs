@@ -436,3 +436,33 @@ fn model_a_f_closes_its_lower_loop_on_the_stem() {
     // No crossbar and no stroke on the baseline after the descent.
     assert!(f[closure..].iter().all(|p| height(p) > 0.2));
 }
+
+#[test]
+fn ecole_starts_m_n_p_halfway_up_and_keeps_incoming_joins() {
+    let hand = FrenchHand::Ecole;
+    let path = draw(hand, "m n p");
+    let starts: Vec<_> = path.iter().filter(|p| p.pen_down == 0).collect();
+    assert_eq!(starts.len(), 3);
+    for p in starts {
+        close(p.y, -BODY / 2.);
+    }
+    for letter in ["m", "n", "p"] {
+        let path = draw(hand, letter);
+        let peak = path.iter().position(|p| p.y < -0.95 * BODY).unwrap();
+        assert!(path[..=peak]
+            .windows(2)
+            .all(|p| p[1].y < p[0].y && p[1].x > p[0].x));
+        let baseline = SchoolFeatures {
+            lead_in: LeadIn::Baseline,
+            ..Default::default()
+        };
+        assert!(layout_school(letter, 7, &baseline).unwrap()[0].y.abs() < 0.02);
+        for prefix in ["i", "o"] {
+            let word = format!("{prefix}{letter}");
+            let joined = layout_school(&word, 7, &SchoolFeatures::default()).unwrap();
+            assert_eq!(joined, layout_school(&word, 7, &baseline).unwrap());
+            assert_eq!(joined.iter().find(|p| p.letter == 1).unwrap().pen_down, 1);
+        }
+    }
+    close(draw(hand, "s")[0].y, 0.);
+}

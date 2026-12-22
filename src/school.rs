@@ -7,6 +7,8 @@ pub enum LeadIn {
     Baseline,
     MidHeight,
     None,
+    /// Start m, n and p at half the body height and other approaches on the baseline.
+    Ecole,
 }
 
 /// A continuous loop or a corner at the start of the eye.
@@ -125,7 +127,7 @@ pub struct SchoolFeatures {
 impl Default for SchoolFeatures {
     fn default() -> Self {
         Self {
-            lead_in: LeadIn::Baseline,
+            lead_in: LeadIn::Ecole,
             no_lead_in_before: "acdgoxqœæ",
             mid_height_joins: false,
             eyelets: false,
@@ -159,6 +161,11 @@ impl SchoolFeatures {
     pub(crate) fn entry(&self, base: char) -> LeadIn {
         if self.no_lead_in_before.contains(base) {
             LeadIn::None
+        } else if self.lead_in == LeadIn::Ecole {
+            match base {
+                'm' | 'n' | 'p' => LeadIn::MidHeight,
+                _ => LeadIn::Baseline,
+            }
         } else {
             self.lead_in
         }
@@ -214,6 +221,7 @@ impl FrenchHand {
             d_height: 2.25,
         };
         let upright = SchoolFeatures {
+            lead_in: LeadIn::Baseline,
             join_capitals: false,
             marks_after_word: false,
             slant: 0.,
