@@ -36,6 +36,43 @@ Use `SchoolFeatures::lined(compact, block)` with `layout_school_with_marks` for 
 
 For an alphabet sheet, separate letters with spaces and choose `OrnateCapitals::Always`. Contiguous capitals such as LED remain plain to preserve acronyms. Block initials end with a lift. Compare `Clara Gabriel Léa Sophie Thomas` to see the returning upper loops. Set pen variation to zero for measurements and test with `cargo test --test school --test capitals`.
 
+### École capital review
+
+The [CE1 teaching guide, p. 70](https://eduscol.education.gouv.fr/sites/default/files/document/livrelecture-ecriture2019ce1web1173175pdf-92691.pdf#page=70) groups capitals by related gestures. The [preschool letter guide, p. 14](https://eduscol.education.gouv.fr/sites/default/files/document/ressc1ecritureforme-lettres456435pdf-74256.pdf#page=14) shows another set of shapes. Compare the families, then check a school typeface at full and compact heights using the method above. The figures leave room for variants. Stroke order, lift decisions and the precise curves below are InkCommons choices. All curves are drawn from control points in `src/letters/initials.rs`.
+
+Compare the previous École paths at `32c8e17` with these initials. Read the exit column before a low entry such as i or u. All columns assume ornate mode. Before a round such as a or o, the default École policy lifts in every case. A lift preserves the space occupied by the entire capital, including its ornaments.
+
+| Initial | Shape to inspect | Exit | Word |
+| --- | --- | --- | --- |
+| A | Rounded summit, turned right foot and separate bar | Join | Alice |
+| M | Two high shoulders, raised central valley | Join | Mila |
+| N | Diagonal downstroke and high returning hook | Lift | Nina |
+| O | Closed oval with an inner entry curl | Lift | Olive |
+| Q | Same oval as O, short separate tail | Lift | Quentin |
+| C | Upper return loop and open lower arc | Join | Clara |
+| G | C opening, then a descending loop | Join | Gilles |
+| X | Two opposing loops crossing at the waist | Lift | Xavier |
+| E | Small middle turn between unequal bowls | Join | Elise |
+| F | Crown, left foot and separate middle bar | Lift | Félix |
+| T | Looped crown and rounded foot | Join | Thomas |
+| P | Left foot, then open bowl ending above the baseline | Lift | Pierre |
+| I | Short hooked entry and a foot turning left | Lift | Iris |
+| J | Similar head to I with a descending loop | Join | Julie |
+| H | Two uprights and a crossed bridge | Join | Hugo |
+| K | Arms meet on the upright, lower leg opens | Join | Kira |
+| U | Rounded base and low right turn | Join | Ursule |
+| V | One cup ending in a high eyelet | Lift | Victor |
+| W | Two cups ending in a high eyelet | Lift | William |
+| Y | U entry with a descending loop | Join | Yves |
+| L | Head loop and small loop on the baseline | Join | Lucie |
+| S | Head loop and open lower return | Lift | Simon |
+| D | Full bowl and a small loop at the foot | Lift | Diane |
+| B | Two bowls meeting at the waist | Lift | Bilal |
+| R | Upper bowl and a distinct outgoing leg | Join | Rose |
+| Z | Wavy top, diagonal, looped foot and middle bar | Join | Zoé |
+
+Run `cargo test --release --test capitals --test school`. Check the first lowercase sample in every pair with i, u, a and o. For P, check both pen starts and the height of the second stroke. Compare the O points with the Q prefix up to the tail. Inspect the final words at both rulings and with deferred marks. These checks cover geometric consistency. Classroom legibility and recognition on independent handwriting require separate evaluation.
+
 ## Connected hand
 
 | Feature | Engine behavior | Reference |

@@ -264,3 +264,78 @@ fn school_initials_are_ornate_except_in_protected_tokens() {
         );
     }
 }
+
+fn school_word(text: &str) -> Vec<PenPoint> {
+    let hand = FrenchHand::Ecole;
+    let mut pen = hand.pen();
+    pen.variation = 0.;
+    pen.slant = 0.;
+    layout_french_hand(
+        text,
+        7,
+        &pen,
+        &FrenchStyle {
+            ornate_capitals: Always,
+            ..Default::default()
+        },
+        hand,
+    )
+    .unwrap()
+}
+
+#[test]
+fn school_p_has_a_left_foot_and_a_separate_open_bowl() {
+    let points = school_word("P");
+    let parts: Vec<_> = points.chunk_by(|_, p| p.pen_down != 0).collect();
+    assert_eq!(parts.len(), 2);
+    let stem = parts[0];
+    let foot = stem.last().unwrap();
+    assert!(foot.x < stem[0].x - 0.18 && foot.y < -0.06);
+    assert!(stem.iter().any(|p| p.y > -0.02));
+    let bowl = parts[1];
+    assert!(bowl.iter().all(|p| p.y < -0.40));
+    assert!(bowl.last().unwrap().x > stem[0].x);
+    assert!(bowl.iter().any(|p| p.x > stem[0].x + 0.25));
+    assert_ne!(points, school_word("R"));
+}
+
+#[test]
+fn school_initials_keep_their_exits_and_lift_before_rounds() {
+    for ch in 'A'..='Z' {
+        let single = school_word(&ch.to_string());
+        let top = single.iter().map(|p| -p.y).fold(0., f64::max);
+        assert!((1.04..1.24).contains(&top), "{ch} {top}");
+        for next in ['i', 'u', 'a', 'o'] {
+            let pair = school_word(&format!("{ch}{next}"));
+            let landing = pair.iter().find(|p| p.letter == 1).unwrap();
+            let lift = "BDFINOPQSVWX".contains(ch) || matches!(next, 'a' | 'o');
+            assert_eq!(landing.pen_down == 0, lift, "{ch}{next}");
+            if lift && matches!(next, 'i' | 'u') {
+                assert!(gap(&pair, 0) > 0.02, "{ch}{next} overlap");
+            }
+        }
+    }
+}
+
+#[test]
+fn school_round_initials_share_one_closed_oval_before_the_q_tail() {
+    let o = school_word("O");
+    let q = school_word("Q");
+    let tail = q
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, p)| p.pen_down == 0)
+        .unwrap()
+        .0;
+    assert_eq!(tail, o.len());
+    for (a, b) in o.iter().zip(&q) {
+        assert!((a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6);
+    }
+    let end = o.last().unwrap();
+    assert!(o[..o.len() / 2]
+        .iter()
+        .any(|p| (p.x - end.x).hypot(p.y - end.y) < 0.01));
+    assert!(o.iter().all(|p| p.y < 0.01));
+    assert!(q.last().unwrap().y > 0.12);
+}

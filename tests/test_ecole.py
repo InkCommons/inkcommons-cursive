@@ -58,7 +58,8 @@ class EcoleTest(unittest.TestCase):
         self.assertEqual(lifts('ita', defer_marks=False), [0, 0, 1, 1, 2])
 
     def test_existing_hand_trajectories(self):
-        # Five École texts with initial v, w, É or C were resampled at
+        # École samples starting with I, É and C track the A–Z capital review.
+        # Texts with initial v or w were resampled at
         # 32c8e17 after revising fresh arches and school ornaments.
         # Sampled at c20897f and, for ecole, 2b74411. The anglaise-1900 and
         # traditionnelle entries and the f and sentence texts were sampled at
