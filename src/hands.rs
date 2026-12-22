@@ -146,7 +146,8 @@ mod tests {
                         .map(|p| p.letter)
                         .collect();
                     let expected: &[u32] = match hand {
-                        FrenchHand::Ecole => &[0, 3, 4, 7],
+                        // The ornate I in École ends with a left foot before n.
+                        FrenchHand::Ecole => &[0, 1, 3, 4, 7],
                         FrenchHand::Anglaise1900 => &[0, 1, 3, 4],
                         FrenchHand::Traditionnelle => &[0, 1, 3, 4, 7],
                         FrenchHand::Eduscol2013A => &[0, 0, 0, 1, 3, 4, 7],
