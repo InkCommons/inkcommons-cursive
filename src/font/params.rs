@@ -396,7 +396,7 @@ macro_rules! choices { ($ty:ty: $($v:ident => $s:literal),+) => {
     }
 }; }
 choices!(Capitals: Plain=>"plain",Ornate=>"ornate",Word=>"word");
-choices!(LeadIn: Baseline=>"baseline",MidHeight=>"mid",None=>"none");
+choices!(LeadIn: Baseline=>"baseline",MidHeight=>"mid",None=>"none",Ecole=>"ecole");
 choices!(EForm: Looped=>"looped",Broken=>"broken");
 choices!(RForm: Cursive=>"cursive",Script=>"script");
 choices!(SForm: Closed=>"closed",DropFinalExit=>"drop",Open=>"open",Script=>"script");

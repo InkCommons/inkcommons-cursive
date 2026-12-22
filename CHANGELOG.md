@@ -13,6 +13,8 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod√
 
 ### Fixed
 
+- **√âcole starts.** Isolated and word-initial m, n and p rise from half the lowercase body height. Joined letters keep the incoming stroke. The new `LeadIn::Ecole` default preserves `LeadIn::Baseline` as an explicit choice. Rust clients that match every variant need to handle the new one.
+
 - **Acronyms, identifiers and units.** Restore plain, detached capitals in LED, TP1, 5 V and similar labels, even with ornate capitals enabled. Capitals beside digits follow their height. Mixed-case words such as ChatGPT still follow the selected setting.
 
 - After an immediate dot, accent or crossbar, the landing sample belongs to the following joined letter. InkML character ranges no longer count a one-point stroke on the marked letter.

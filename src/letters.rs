@@ -127,6 +127,10 @@ pub(crate) fn glyph(
     let mid = school.is_some_and(|s| s.mid_height_joins);
     let entry = school.map_or(LeadIn::Baseline, |s| s.entry(letter));
     let direct = !joined && entry == LeadIn::None;
+    // Raising just the start point leaves the first handle below it.
+    // Shorten the rise too, keeping the crest and all following curves.
+    let short_rise =
+        !joined && entry == LeadIn::MidHeight && school.is_some_and(|s| s.lead_in == LeadIn::Ecole);
     let approach = joined || (school.is_some() && !direct);
     let mut start = (0., if entry == LeadIn::MidHeight { 0.5 } else { 0. });
     let mut advance = None;
@@ -722,7 +726,11 @@ pub(crate) fn glyph(
                 } else if from_high {
                     c(0.14, o_height + 0.03, x + 0.04, 1.18, x, 0.69);
                 } else {
-                    c(0.18, 0.32, 0.21, 0.96, 0.37, 0.97);
+                    if short_rise {
+                        c(0.10, 0.72, 0.21, 0.96, 0.37, 0.97);
+                    } else {
+                        c(0.18, 0.32, 0.21, 0.96, 0.37, 0.97);
+                    }
                     c(0.51, 0.98, x, 0.79, x, 0.69);
                 }
             }
@@ -1189,6 +1197,8 @@ pub(crate) fn glyph(
             let top = if ruling.is_some() { 1.13 } else { 1. };
             if direct {
                 start = (0.44, top);
+            } else if short_rise {
+                c(0.18, 0.62, 0.38, 0.82, 0.44, top);
             } else {
                 c(
                     0.24,

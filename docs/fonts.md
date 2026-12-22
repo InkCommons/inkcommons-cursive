@@ -29,7 +29,7 @@ Pass `v=1&preset=ecole&slant=0.1&family=My+Notebook` to `from_query`. The preset
 | Keys | Meaning |
 | --- | --- |
 | hand, school_forms | Base French hand and independent school overrides |
-| lead_in, no_lead_in_before, no_join_after | baseline, mid or none. The web codec accepts the empty group, acdg, acdgoxqœæ, fgjy, gjy, j, q or fgjqy for either exception list. |
+| lead_in, no_lead_in_before, no_join_after | ecole (half height for m, n and p), baseline, mid or none. The web codec accepts the empty group, acdg, acdgoxqœæ, fgjy, gjy, j, q or fgjqy for either exception list. |
 | mid_height_joins, eyelets, upper_loops, broken_upper_loops, lower_loops, lower_hook | School stroke construction |
 | e_form, r_form, s_form, z_form | looped/broken, cursive/script, closed/drop/open/script, looped/script |
 | lift_before_rounds, marks_after_word, join_capitals, print_capitals | School lifts, timing and capitals |

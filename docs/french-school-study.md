@@ -10,11 +10,18 @@ The DGESCO guide [*Modèles d’écriture scolaire* (2013), model A, pp. 14–23
 
 École approximates selected gestures and the timing of marks described in [Éduscol, *Le geste d’écriture – Principes et points de vigilance* (July 2020), p. 3](https://eduscol.education.fr/document/13807/download#page=3).
 
+- **Starts.** At a fresh start, m, n and p rise from half the lowercase body height. This is an InkCommons design choice. Within a joined word the previous exit controls the approach. Compare `m n p`, `main nez pain`, `im in ip` and `om on op`. Set `lead_in` to `LeadIn::Baseline` to reproduce the earlier approach.
 - **Lifts.** Before a, c, d, g, o and q the preceding stroke reaches toward the next bowl. The pen restarts near the upper right and moves left without a lead-in. The engine treats œ and æ as rounds too. The two arcs of x start with a lift each. The q retraces its stem to continue into u.
 - **Marks.** In `équipe` the pen finishes the final e before adding the accent and the dot. The default `word` timing also applies to t bars and cedillas. Explicit mark schedules and immediate marks remain available.
 - **Shape.** The b, v and w rise into an open hook. The o closes at the top and exits to the right. The r has a short shoulder. None of these turns forms an eyelet. The s keeps its rising baseline entry, the e takes the incoming direction without a break, and b, h, k, l and f retain their tall loops.
 
 Compare `bonbon`, `arbre`, `rose`, `savoir`, `wagon`, `vrai`, `brebis`, `ow` and `ov` in the [specimen player](french-hands.md#review). The pen preset is nearly upright with little variation and a narrow pressure range. These are design choices for legibility.
+
+### Comparing isolated letters
+
+Render each lowercase letter separately with default OpenType features in [Marelle](https://marelle.forge.apps.education.fr/#a-propos), [Playwrite FR Moderne](https://github.com/google/fonts/tree/main/ofl/playwritefrmoderne) and [Playwrite FR Trad](https://github.com/google/fonts/tree/main/ofl/playwritefrtrad). [Éduscol presents Marelle](https://eduscol.education.gouv.fr/6690/marelle-une-police-cursive-libre) for elementary school. Playwrite provides two additional designs. All three are available under the SIL Open Font License. No reference font is needed at runtime.
+
+Align alphabetic baselines and scale each face uniformly using the ink height of lowercase o. Mark half height and check the visible left edge, crest, descender and exit. Display the engine's first pen sample separately. A typeface shows the printed shape and cannot establish the drawing order, speed or exact first contact. Check the actual pen motion and joins independently with `cargo test --test school`.
 
 ## Connected hand
 
