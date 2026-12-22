@@ -10,6 +10,7 @@ fn every_printable_character_leaves_ink_in_each_hand() {
             "« Ça, c’est l’été à L’Haÿ-les-Roses… » — 23,50 € ! 10 °C",
             "Æsir ex æquo Œuvre cœur",
             "‐‑–—−’‘“”«»‹›…·×",
+            "15 ÷ 3 = 5, 3,2 ± 0,1 µm, 4 cm², 2 m³, a²+b²=c², x≤y≥z, x⩽y⩾z",
         ] {
             let path =
                 layout_french_hand(text, 7, &hand.pen(), &FrenchStyle::default(), hand).unwrap();
@@ -58,5 +59,49 @@ fn ligatures_join_but_punctuation_breaks_the_stroke() {
     for text in ["l’eau", "a-b", "a b", "a b", "a b", "a b"] {
         let p = layout_text(text, 7).unwrap();
         assert_eq!(p.iter().find(|p| p.letter == 2).unwrap().pen_down, 0);
+    }
+}
+
+#[test]
+fn superscripts_are_small_and_raised_in_every_hand() {
+    for hand in FrenchHand::ALL {
+        let path =
+            layout_french_hand("2²3³", 7, &hand.pen(), &FrenchStyle::default(), hand).unwrap();
+        let bounds = |letter| {
+            path.iter()
+                .filter(|p| p.letter == letter)
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(top, bottom), p| {
+                    (top.min(p.y), bottom.max(p.y))
+                })
+        };
+        for i in [0, 2] {
+            let (top, bottom) = bounds(i);
+            let (high, low) = bounds(i + 1);
+            assert!(high < top && low < (top + bottom) / 2.);
+            assert!(low - high < 0.65 * (bottom - top));
+        }
+    }
+}
+
+#[test]
+fn inline_operators_and_micro_sign_start_separate_strokes() {
+    for (symbol, count) in [
+        ('±', 3),
+        ('÷', 3),
+        ('≤', 2),
+        ('≥', 2),
+        ('⩽', 2),
+        ('⩾', 2),
+        ('µ', 1),
+    ] {
+        let path = layout_text(&format!("i{symbol}m"), 7).unwrap();
+        let lifts: Vec<_> = path
+            .iter()
+            .filter(|p| p.pen_down == 0)
+            .map(|p| p.letter)
+            .collect();
+        assert_eq!(&lifts[..2], &[0, 0], "{symbol}");
+        assert_eq!(&lifts[2..2 + count], vec![1; count], "{symbol}");
+        assert_eq!(lifts[2 + count], 2);
     }
 }

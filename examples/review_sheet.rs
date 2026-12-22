@@ -296,6 +296,73 @@ const SHEET: &[(&str, &[&str])] = &[
             "\\begin{vmatrix}a&b\\\\c&d\\end{vmatrix}=ad-bc",
         ],
     ),
+    (
+        "Number sets and more marks",
+        &[
+            "\\mathbb{N}\\subset\\mathbb{Z}\\subset\\mathbb{D}\\subset\\mathbb{Q}\\subset\\mathbb{R}\\subset\\mathbb{C}",
+            "x\\in\\mathbb{R}\\setminus\\{0\\}",
+            "\\forall n\\in\\mathbb{N}",
+            "\\bar{z}=a-ib",
+            "\\hat{u}",
+            "\\widehat{ABC}",
+            "\\tilde{x}",
+            "\\dot{x}=v",
+            "\\ddot{x}=-\\omega^2x",
+            "\\oint_C f\\,dz",
+            "\\nabla f",
+            "\\sec x=\\frac{1}{\\cos x}",
+            "\\csc x",
+            "\\Kappa\\kappa",
+            "\\char\"0391+\\char\"03A9",
+            "\\char\"0190",
+            "a:b\\Colon c:d",
+            "A\\not\\subset B",
+            "x\\not\\leq y",
+            "P\\not\\Rightarrow Q",
+            "\\vec{u}+\\vec{v}=\\overrightarrow{AB}",
+        ],
+    ),    (
+        "Logique et quantificateurs",
+        &[
+            "\\forall x \\in \\mathbb{R},\\ x^{2} \\geqslant 0",
+            "\\nexists x \\in \\mathbb{Q},\\ x^{2} = 2",
+            "\\exists!\\, x \\in \\mathbb{R},\\ e^{x} = 2",
+            "\\forall x \\in \\mathbb{R},\\ \\exists n \\in \\mathbb{N},\\ n > x",
+            "\\exists M \\in \\mathbb{R},\\ \\forall x \\in \\mathbb{R},\\ |f(x)| \\leqslant M",
+            "\\forall y \\in F,\\ \\exists x \\in E,\\ f(x) = y",
+            "\\forall (x, y) \\in E^{2},\\ f(x) = f(y) \\Rightarrow x = y",
+            "\\forall \\varepsilon > 0,\\ \\exists N \\in \\mathbb{N},\\ \\forall n \\geqslant N,\\ |u_{n} - \\ell| < \\varepsilon",
+            "\\forall \\varepsilon > 0,\\ \\exists \\delta > 0,\\ \\forall x \\in I,\\ |x - a| < \\delta \\Rightarrow |f(x) - f(a)| < \\varepsilon",
+            "\\forall (a, b) \\in \\mathbb{R}^{2},\\ a < b \\Rightarrow \\exists q \\in \\mathbb{Q},\\ a < q < b",
+            "\\forall n \\in \\mathbb{N},\\ n^{2} \\text{ pair} \\Leftrightarrow n \\text{ pair}",
+            "\\forall x \\in \\mathbb{R}_{+}^{*},\\ \\ln x < x",
+        ],
+    ),    (
+        "Function names, differentials and integral bounds",
+        &[
+            "\\int_{0}^{\\frac{\\pi}{2}}\\cos tdt = 1",
+            "\\frac{1}{T}\\int_{0}^{T}\\cos(\\omega t)dt = 0",
+            "\\int_{0}^{\\frac{\\pi}{2}}\\cos t\\,dt = 1",
+            "\\int_{0}^{1}t\\,\\mathrm{d}t=\\frac{1}{2}",
+            "\\int_{0}^{1}e^{t}\\, dt",
+            "\\int_{a}^{b}f(\\theta)\\,d\\theta",
+            "\\int f(x)dx+C",
+            "\\int_{0}^{\\frac{\\pi}{2}}\\sin^{2}t\\,dt=\\frac{\\pi}{4}",
+            "\\iint_{D}f(x,y)\\,dx\\,dy",
+            "\\oint_{C}f\\,dz",
+            "\\iiint_{V}f\\,dV",
+            "\\sum_{k=1}^{\\frac{n}{2}}\\frac{1}{k}",
+            "\\prod_{i=1}^{n}\\frac{1}{i}",
+            "\\lim_{x\\to\\frac{\\pi}{2}}\\cos x=0",
+            "2\\sin x\\cos x=\\sin(2x)",
+            "\\ln x+\\exp x",
+            "\\cos^{2}t",
+            "a+d",
+            "dt",
+            "\\frac{dy}{dx}",
+            "\\frac{\\mathrm{d}f}{\\mathrm{d}x}",
+        ],
+    ),
 ];
 /// Categories drawn with their stroke order: a dot where each stroke
 /// starts, its number and an arrow along it.
@@ -303,6 +370,8 @@ const DUCTUS: &[&str] = &[
     "Greek variants",
     "Logic and sets",
     "Greek letters, continued",
+    "Number sets and more marks",
+    "Logique et quantificateurs",
 ];
 
 fn formulas() -> Vec<(&'static str, &'static str)> {
@@ -457,7 +526,7 @@ fn token(label: &str) -> String {
     let symbol = |s: &str| format!("<mo>{s}</mo>");
     match label {
         "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\arcsin" | "\\arccos"
-        | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" => {
+        | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" | "\\sec" | "\\csc" => {
             format!("<mi>{}</mi><mo>&#x2061;</mo>", &label[1..])
         }
         "\\lim" => "<mo movablelimits=\"true\">lim</mo>".into(),
@@ -465,6 +534,28 @@ fn token(label: &str) -> String {
         "\\prod" => symbol("∏"),
         "\\int" => symbol("∫"),
         "\\iint" => symbol("∬"),
+        "\\oint" => symbol("∮"),
+        "\\setminus" => symbol("∖"),
+        "\\Colon" => symbol("∷"),
+        "\\nabla" => "<mi>∇</mi>".into(),
+        "\\nsubset" => symbol("⊄"),
+        "\\nsubseteq" => symbol("⊈"),
+        "\\nsupset" => symbol("⊅"),
+        "\\nsupseteq" => symbol("⊉"),
+        "\\nless" => symbol("≮"),
+        "\\ngtr" => symbol("≯"),
+        "\\nleq" => symbol("≰"),
+        "\\ngeq" => symbol("≱"),
+        "\\napprox" => symbol("≉"),
+        "\\nRightarrow" => symbol("⇏"),
+        "\\nLeftrightarrow" => symbol("⇎"),
+        // The letters themselves: browsers ignore `mathvariant`.
+        "\\mathbb{N}" => "<mi>ℕ</mi>".into(),
+        "\\mathbb{Z}" => "<mi>ℤ</mi>".into(),
+        "\\mathbb{D}" => "<mi>𝔻</mi>".into(),
+        "\\mathbb{Q}" => "<mi>ℚ</mi>".into(),
+        "\\mathbb{R}" => "<mi>ℝ</mi>".into(),
+        "\\mathbb{C}" => "<mi>ℂ</mi>".into(),
         "\\iiint" => symbol("∭"),
         "\\Rightarrow" => symbol("⇒"),
         "\\Leftarrow" => symbol("⇐"),
@@ -725,9 +816,14 @@ fn accent(node: &FormulaNode) -> String {
         "\\overleftarrow" => ("←", false),
         "\\overline" => ("‾", false),
         "\\underline" => ("_", true),
+        "\\bar" => ("¯", false),
+        "\\hat" => ("^", false),
+        "\\tilde" => ("~", false),
+        "\\dot" => ("˙", false),
+        "\\ddot" => ("¨", false),
         _ => ("→", false),
     };
-    let stretchy = if tokens[0] == "\\vec" {
+    let stretchy = if matches!(tokens[0], "\\vec" | "\\bar" | "\\dot" | "\\ddot") {
         "false"
     } else {
         "true"

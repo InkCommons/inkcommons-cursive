@@ -8,7 +8,7 @@
 //! is always written with one form per symbol. Spacing commands, `\left`,
 //! `\right` and font commands are dropped: the layout spaces symbols itself.
 
-use super::{formula_forms, formula_labels, formula_truth, is_accent, FormulaNode};
+use super::{formula_forms, formula_labels, formula_truth, is_accent, text_word, FormulaNode};
 
 /// Why a LaTeX source could not become a layout tree. `at` is a byte offset
 /// in the source.
@@ -39,6 +39,8 @@ enum Token {
     Cell,
     Command(String),
     Char(char),
+    /// The raw argument of `\text{…}` (or `\textrm`, `\mbox`…): words.
+    Text(String),
 }
 
 fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
@@ -70,7 +72,56 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
                     };
                     name.push(next);
                 }
-                Token::Command(name)
+                if matches!(
+                    name.as_str(),
+                    "text" | "textrm" | "textit" | "textnormal" | "mbox"
+                ) && chars.peek().is_some_and(|&(_, c)| c == '{')
+                {
+                    // Words in running text: read as written, spaces kept.
+                    chars.next();
+                    let mut text = String::new();
+                    loop {
+                        match chars.next() {
+                            Some((_, '}')) => break,
+                            Some((_, '{' | '\\')) | None => return Err(LatexError::Syntax { at }),
+                            Some((_, c)) => text.push(c),
+                        }
+                    }
+                    out.push((at, Token::Text(text)));
+                    continue;
+                }
+                if name == "char" {
+                    // `\char"0391` or `\char913`: the character itself.
+                    let hex = chars.peek().is_some_and(|&(_, c)| c == '"');
+                    if hex {
+                        chars.next();
+                    }
+                    let mut digits = String::new();
+                    while let Some(&(_, c)) = chars.peek() {
+                        let digit = if hex {
+                            c.is_ascii_hexdigit()
+                        } else {
+                            c.is_ascii_digit()
+                        };
+                        if !digit || digits.len() >= 8 {
+                            break;
+                        }
+                        digits.push(c);
+                        chars.next();
+                    }
+                    let code = u32::from_str_radix(&digits, if hex { 16 } else { 10 }).ok();
+                    match code.and_then(char::from_u32) {
+                        Some(c) => Token::Char(c),
+                        None => {
+                            return Err(LatexError::Unsupported {
+                                at,
+                                token: "\\char".into(),
+                            })
+                        }
+                    }
+                } else {
+                    Token::Command(name)
+                }
             }
             c => Token::Char(c),
         };
@@ -81,10 +132,26 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
         if let Some((_, Token::Command(not))) = out.last() {
             if not == "not" {
                 let negated = match &token {
-                    Token::Command(name) if name == "in" => Some("notin"),
-                    Token::Command(name) if name == "ni" || name == "owns" => Some("notni"),
-                    Token::Command(name) if name == "exists" => Some("nexists"),
+                    Token::Command(name) => match name.as_str() {
+                        "in" => Some("notin"),
+                        "ni" | "owns" => Some("notni"),
+                        "exists" => Some("nexists"),
+                        "subset" => Some("nsubset"),
+                        "subseteq" => Some("nsubseteq"),
+                        "supset" => Some("nsupset"),
+                        "supseteq" => Some("nsupseteq"),
+                        "lt" => Some("nless"),
+                        "gt" => Some("ngtr"),
+                        "le" | "leq" | "leqslant" => Some("nleq"),
+                        "ge" | "geq" | "geqslant" => Some("ngeq"),
+                        "approx" => Some("napprox"),
+                        "Rightarrow" | "implies" => Some("nRightarrow"),
+                        "Leftrightarrow" | "iff" => Some("nLeftrightarrow"),
+                        _ => None,
+                    },
                     Token::Char('=') => Some("neq"),
+                    Token::Char('<') => Some("nless"),
+                    Token::Char('>') => Some("ngtr"),
                     _ => None,
                 };
                 if let Some(negated) = negated {
@@ -186,7 +253,43 @@ fn label(token: &Token) -> Option<String> {
                 '∧' => "\\wedge".to_string(),
                 '⊥' => "\\perp".to_string(),
                 '‖' => return Some("\\Vert".into()),
+                // Greek capitals drawn like Latin ones are Latin capitals, as
+                // the recogniser reads them.
+                'Α' => "A".to_string(),
+                'Β' => "B".to_string(),
+                'Ε' => "E".to_string(),
+                'Ζ' => "Z".to_string(),
+                'Η' => "H".to_string(),
+                'Ι' => "I".to_string(),
+                'Κ' => "K".to_string(),
+                'Μ' => "M".to_string(),
+                'Ν' => "N".to_string(),
+                'Ο' => "O".to_string(),
+                'Ρ' => "P".to_string(),
+                'Τ' => "T".to_string(),
+                'Χ' => "X".to_string(),
+                c @ ('α'..='ω'
+                | 'Γ'
+                | 'Δ'
+                | 'Θ'
+                | 'Λ'
+                | 'Ξ'
+                | 'Π'
+                | 'Σ'
+                | 'Υ'
+                | 'Φ'
+                | 'Ψ'
+                | 'Ω'
+                | 'ϑ'
+                | 'ϕ'
+                | 'ϖ'
+                | 'ϰ'
+                | 'ϱ'
+                | 'ϵ') => {
+                    return greek(*c).filter(|l| formula_forms().any(|f| f == l));
+                }
                 '′' => "'".to_string(),
+                'ℓ' => "\\ell".to_string(),
                 '⇒' => "\\Rightarrow".to_string(),
                 '⇐' => "\\Leftarrow".to_string(),
                 '⇔' => "\\Leftrightarrow".to_string(),
@@ -213,6 +316,27 @@ fn label(token: &Token) -> Option<String> {
                 '∂' => "\\partial".to_string(),
                 '∬' => "\\iint".to_string(),
                 '∭' => "\\iiint".to_string(),
+                'ℕ' => "\\mathbb{N}".to_string(),
+                'ℤ' => "\\mathbb{Z}".to_string(),
+                '𝔻' => "\\mathbb{D}".to_string(),
+                'ℚ' => "\\mathbb{Q}".to_string(),
+                'ℝ' => "\\mathbb{R}".to_string(),
+                'ℂ' => "\\mathbb{C}".to_string(),
+                '∖' => "\\setminus".to_string(),
+                '∷' => "\\Colon".to_string(),
+                '∇' => "\\nabla".to_string(),
+                '∮' => "\\oint".to_string(),
+                '⊄' => "\\nsubset".to_string(),
+                '⊈' => "\\nsubseteq".to_string(),
+                '⊅' => "\\nsupset".to_string(),
+                '⊉' => "\\nsupseteq".to_string(),
+                '≮' => "\\nless".to_string(),
+                '≯' => "\\ngtr".to_string(),
+                '≰' => "\\nleq".to_string(),
+                '≱' => "\\ngeq".to_string(),
+                '≉' => "\\napprox".to_string(),
+                '⇏' => "\\nRightarrow".to_string(),
+                '⇎' => "\\nLeftrightarrow".to_string(),
                 c => c.to_string(),
             };
             return formula_forms().any(|l| l == text).then_some(text);
@@ -250,6 +374,22 @@ fn label(token: &Token) -> Option<String> {
         "owns" => "ni",
         "varnothing" => "emptyset",
         "varUpsilon" => "Upsilon",
+        "Alpha" => return Some("A".into()),
+        "Beta" => return Some("B".into()),
+        "Epsilon" => return Some("E".into()),
+        "Zeta" => return Some("Z".into()),
+        "Eta" => return Some("H".into()),
+        "Iota" => return Some("I".into()),
+        "Kappa" => return Some("K".into()),
+        "Mu" => return Some("M".into()),
+        "Nu" => return Some("N".into()),
+        "Omicron" => return Some("O".into()),
+        "Rho" => return Some("P".into()),
+        "Tau" => return Some("T".into()),
+        "Chi" => return Some("X".into()),
+        "smallsetminus" => "setminus",
+        "nleqslant" | "nle" => "nleq",
+        "ngeqslant" | "nge" => "ngeq",
         // `\|` and `\Vert`: a norm bar, opening or closing by its place.
         "|" | "Vert" => return Some("\\Vert".into()),
         "exponentialE" => return Some("e".into()),
@@ -259,6 +399,57 @@ fn label(token: &Token) -> Option<String> {
     };
     let text = format!("\\{canonical}");
     (text != "\\sqrt" && formula_forms().any(|l| l == text)).then_some(text)
+}
+
+/// The command of a Greek letter written as its character: ε is the
+/// `\varepsilon` form and ϵ `\epsilon`, φ `\varphi` and ϕ `\phi`.
+fn greek(c: char) -> Option<String> {
+    let name = match c {
+        'α' => "alpha",
+        'β' => "beta",
+        'γ' => "gamma",
+        'δ' => "delta",
+        'ϵ' => "epsilon",
+        'ε' => "varepsilon",
+        'ζ' => "zeta",
+        'η' => "eta",
+        'θ' => "theta",
+        'ϑ' => "vartheta",
+        'ι' => "iota",
+        'κ' => "kappa",
+        'ϰ' => "varkappa",
+        'λ' => "lambda",
+        'μ' => "mu",
+        'ν' => "nu",
+        'ξ' => "xi",
+        'ο' => "omicron",
+        'π' => "pi",
+        'ϖ' => "varpi",
+        'ρ' => "rho",
+        'ϱ' => "varrho",
+        'σ' => "sigma",
+        'ς' => "varsigma",
+        'τ' => "tau",
+        'υ' => "upsilon",
+        'ϕ' => "phi",
+        'φ' => "varphi",
+        'χ' => "chi",
+        'ψ' => "psi",
+        'ω' => "omega",
+        'Γ' => "Gamma",
+        'Δ' => "Delta",
+        'Θ' => "Theta",
+        'Λ' => "Lambda",
+        'Ξ' => "Xi",
+        'Π' => "Pi",
+        'Σ' => "Sigma",
+        'Υ' => "Upsilon",
+        'Φ' => "Phi",
+        'Ψ' => "Psi",
+        'Ω' => "Omega",
+        _ => return None,
+    };
+    Some(format!("\\{name}"))
 }
 
 struct Parser {
@@ -399,6 +590,19 @@ impl Parser {
                 self.expect(Token::Close)?;
                 Ok(row)
             }
+            Token::Text(text) => {
+                // One symbol per word, `\text{pair}`: the layout writes it
+                // as a joined cursive word with a word space around it.
+                let mut words = Vec::new();
+                for word in text.split_whitespace() {
+                    let form = format!("\\text{{{word}}}");
+                    if text_word(&form).is_none() {
+                        return Err(LatexError::Unsupported { at, token: form });
+                    }
+                    words.push(FormulaNode::symbol(&form));
+                }
+                Ok(words)
+            }
             Token::OpenBracket => Ok(vec![FormulaNode::symbol("[")]),
             Token::CloseBracket => Ok(vec![FormulaNode::symbol("]")]),
             Token::Command(name) if ignored(&name) => {
@@ -427,6 +631,20 @@ impl Parser {
             }
             Token::Command(name) if transparent(&name) => {
                 let row = self.argument(depth + 1)?;
+                // ℕ ℤ 𝔻 ℚ ℝ ℂ: the double-struck letters of the number sets.
+                if name == "mathbb" {
+                    if let [FormulaNode::Symbol {
+                        label,
+                        sub: None,
+                        sup: None,
+                    }] = row.as_slice()
+                    {
+                        let form = format!("\\mathbb{{{label}}}");
+                        if formula_forms().any(|l| l == form) {
+                            return Ok(vec![FormulaNode::symbol(&form)]);
+                        }
+                    }
+                }
                 // `\operatorname{sin}`, `\mathrm{ln}`: the function's own label.
                 let word: Option<String> = row
                     .iter()
@@ -451,7 +669,16 @@ impl Parser {
                 }
                 Ok(row)
             }
-            Token::Command(name) if is_accent(&format!("\\{name}")) => {
+            Token::Command(name)
+                if is_accent(&format!("\\{name}"))
+                    || matches!(name.as_str(), "widehat" | "widetilde") =>
+            {
+                // One form per mark: `\widehat` is `\hat`, `\widetilde` `\tilde`.
+                let name = match name.as_str() {
+                    "widehat" => "hat".to_string(),
+                    "widetilde" => "tilde".to_string(),
+                    _ => name,
+                };
                 let mut body = self.argument(depth + 1)?;
                 // `\vec{i}` and `\vec{j}`: the dotless letters under the arrow.
                 if name == "vec" {

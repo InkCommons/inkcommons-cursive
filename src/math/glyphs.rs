@@ -149,6 +149,52 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
             9.,
             &["1 -8 c 3 -11 9 -10 9 -1 c 9 7 6 10 4 10 c 0.5 10 0 3 4 2 c 6.5 1.5 8.5 3 9 4"],
         ),
+        // Double-struck letters as written on the board: the letter, then a
+        // second stroke beside its main stem (inside the bowl of ℂ and ℚ,
+        // along the diagonal of ℤ). The seeded variant doubles the stem
+        // straight after drawing it.
+        "\\mathbb{N}" => (
+            11.,
+            &[
+                "1 10 1 -10 10 10 10 -10;3.5 -4.5 3.5 10",
+                "1 10 1 -10;3.5 -4.5 3.5 10;1 -10 10 10 10 -10",
+            ],
+        ),
+        "\\mathbb{Z}" => (11., &["0 -10 11 -10 0 10 11 10;11 -4.5 3 10"]),
+        "\\mathbb{D}" => (
+            11.,
+            &[
+                "1 -10 1 10;1 -10 4 -10 c 13 -10 13 10 4 10 1 10;3.5 -10 3.5 10",
+                "1 -10 1 10;3.5 -10 3.5 10;1 -10 4 -10 c 13 -10 13 10 4 10 1 10",
+            ],
+        ),
+        "\\mathbb{Q}" => (
+            12.,
+            &["6 -10 c -1 -10 -1 10 6 10 c 13 10 13 -10 6 -10;7 5 12 12;3 -8 3 8"],
+        ),
+        "\\mathbb{R}" => (
+            11.,
+            &[
+                "1 -10 1 10;1 -10 6 -10 c 11 -10 11 0 6 0 1 0;5 0 11 10;3.5 -10 3.5 10",
+                "1 -10 1 10;3.5 -10 3.5 10;1 -10 6 -10 c 11 -10 11 0 6 0 1 0;5 0 11 10",
+            ],
+        ),
+        "\\mathbb{C}" => (
+            11.,
+            &["11 -7 c 8 -11 0 -11 0 0 c 0 11 8 11 11 7;3 -8 3 8"],
+        ),
+        // ∖: a backslash a little taller than the x-height.
+        "\\setminus" => (8., &["0 -5 8 11"]),
+        // ∷: two colons, left then right.
+        "\\Colon" => (8., &["1.5 3 1.5 3.8;1.5 9 1.5 9.8;6.5 3 6.5 3.8;6.5 9 6.5 9.8"]),
+        // ∇: an upside-down triangle in one stroke, as tall as a capital.
+        "\\nabla" => (12., &["0 -10 12 -10 6 10 0 -10"]),
+        // Ɛ, the Latin capital open E of the formula editor: a tall ε in one
+        // stroke from its top right.
+        "Ɛ" => (
+            10.,
+            &["10 -8 c 6 -12 0 -10 0 -5 c 0 -1 3 0 7 0 c 2 0 -1 1 -1 5 c -1 10 5 12 10 8"],
+        ),
         // Greek, adapted from the writing-system tables.
         "\\alpha" => (11., &["10 0 c 7 11 0 13 1 5 c 2 -3 7 0 8 5 q 9 10 11 9"]),
         "\\beta" => (9., &["1 15 q 0 4 1 0 c 2 -9 12 -4 5 1 c 14 0 9 14 2 8"]),
@@ -287,6 +333,38 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
     })
 }
 
+/// Forms a writer may use instead of the cursive one, as variants after
+/// it: the cursive form stays the first, teaching variant.
+pub(super) fn after_cursive(label: &str) -> &'static [Path] {
+    match label {
+        // The descending 9 of French handwriting: the loop at digit height,
+        // anticlockwise from its top right, then the stem below the
+        // baseline, about as deep as the tail of g or y, ending in a small
+        // curl to the left.
+        "9" => &["11 -6.5 c 10.4 -11.2 0.9 -11.5 0.4 -4.5 c -0.1 1.2 8.9 1 11.1 -4.5 c 10.7 3 9.7 14 7.9 21.5 c 7 26.3 2.4 26.6 1.3 22.8"],
+        _ => &[],
+    }
+}
+
+/// A negated relation and the relation it strikes through: the glyph of
+/// the relation, then a slash.
+pub(super) fn negated(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "\\nsubset" => "\\subset",
+        "\\nsubseteq" => "\\subseteq",
+        "\\nsupset" => "\\supset",
+        "\\nsupseteq" => "\\supseteq",
+        "\\nless" => "<",
+        "\\ngtr" => ">",
+        "\\nleq" => "\\leq",
+        "\\ngeq" => "\\geq",
+        "\\napprox" => "\\approx",
+        "\\nRightarrow" => "\\Rightarrow",
+        "\\nLeftrightarrow" => "\\Leftrightarrow",
+        _ => return None,
+    })
+}
+
 /// Large operators on a grid from y = -10 to y = 10, scaled by the layout.
 pub(super) fn large(label: &str) -> Option<(f64, &'static [Path])> {
     Some(match label {
@@ -305,6 +383,11 @@ pub(super) fn large(label: &str) -> Option<(f64, &'static [Path])> {
             ],
         ),
         "\\int" => (8., &["8 -8 c 7 -11 4 -10 4 -4 4 4 c 4 10 1 11 0 8"]),
+        // ∮: the sign, then the ring around its middle.
+        "\\oint" => (
+            8.,
+            &["8 -8 c 7 -11 4 -10 4 -4 4 4 c 4 10 1 11 0 8;4 -2.4 c 0.8 -2.4 0.8 2.4 4 2.4 c 7.2 2.4 7.2 -2.4 4 -2.4"],
+        ),
         // ∬ and ∭: the signs side by side, each in one stroke.
         "\\iint" => (
             13.,
@@ -323,8 +406,12 @@ pub(super) fn large(label: &str) -> Option<(f64, &'static [Path])> {
 pub(super) fn cursive(label: &str) -> Option<&str> {
     match label {
         "\\sin" | "\\cos" | "\\tan" | "\\log" | "\\ln" | "\\exp" | "\\lim" | "\\arcsin"
-        | "\\arccos" | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" => Some(&label[1..]),
+        | "\\arccos" | "\\arctan" | "\\sinh" | "\\cosh" | "\\tanh" | "\\cot" | "\\sec"
+        | "\\csc" => Some(&label[1..]),
         "/" | "!" | "," | "." | ";" => Some(label),
+        // ℓ: the looped l of French handwriting.
+        "\\ell" => Some("l"),
+        _ if super::text_word(label).is_some() => super::text_word(label),
         _ if label.len() == 1 && label.as_bytes()[0].is_ascii_alphanumeric() => Some(label),
         _ => None,
     }

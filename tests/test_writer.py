@@ -27,7 +27,7 @@ class WriterTest(unittest.TestCase):
             style = FrenchStyle(lift_before_rounds=True, **settings)
             return [p.letter for p in layout_text(text, style=style) if not p.pen_down]
 
-        self.assertEqual(lifts('ita', dots='letter', t_bars='letter'), [0, 0, 0, 1, 2])
+        self.assertEqual(lifts('ita', dots='letter', t_bars='letter'), [0, 0, 1, 1, 2])
         self.assertEqual(lifts('ita', dots='lift', t_bars='word'), [0, 0, 2, 1])
         self.assertEqual(lifts('ita', dots='word', t_bars='letter'), [0, 1, 2, 0])
         self.assertEqual(lifts('éit', dots='lift', t_bars='letter', accents='word'), [0, 2, 1, 0])

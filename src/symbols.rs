@@ -24,6 +24,20 @@ fn oval(x: f64, y: f64, w: f64, h: f64) -> Stroke {
 }
 
 pub(crate) fn symbol(ch: char) -> Option<Symbol> {
+    // Keep the ductus of the ordinary digit and raise it as a single scalar.
+    if matches!(ch, '²' | '³') {
+        let (width, mut strokes) = symbol(if ch == '²' { '2' } else { '3' })?;
+        let raise = |(x, y): Point| (0.55 * x, 1.15 + 0.55 * y);
+        for (start, path) in &mut strokes {
+            *start = raise(*start);
+            for Cubic(a, b, c) in path {
+                *a = raise(*a);
+                *b = raise(*b);
+                *c = raise(*c);
+            }
+        }
+        return Some((0.55 * width, strokes));
+    }
     let slash = || line((0.08, -0.28), (1.02, 2.1));
     let comma = |x: f64, y: f64| {
         (
@@ -159,6 +173,44 @@ pub(crate) fn symbol(ch: char) -> Option<Symbol> {
                 line((0.03, 1.17), (1.14, 1.18)),
                 line((0.03, 0.79), (1.09, 0.80)),
             ],
+        ),
+        '±' => (
+            1.2,
+            vec![
+                line((0.61, 1.48), (0.6, 0.43)),
+                line((0.12, 0.95), (1.08, 0.97)),
+                line((0.06, 0.08), (1.14, 0.10)),
+            ],
+        ),
+        '÷' => (
+            1.2,
+            vec![
+                line((0.06, 0.72), (1.14, 0.75)),
+                dot(0.61, 1.15),
+                dot(0.59, 0.25),
+            ],
+        ),
+        '≤' | '≥' | '⩽' | '⩾' => {
+            let left = matches!(ch, '≤' | '⩽');
+            let (a, b) = if left { (1.06, 0.08) } else { (0.08, 1.06) };
+            let bar = match ch {
+                '⩽' => line((b, 0.41), (a, -0.02)),
+                '⩾' => line((a, -0.02), (b, 0.41)),
+                _ => line((0.08, -0.02), (1.06, 0.0)),
+            };
+            (1.14, vec![angle(a, b - a), bar])
+        }
+        'µ' => (
+            1.2,
+            vec![(
+                (0.16, 1.02),
+                vec![
+                    Cubic((0.15, 0.6), (0.13, -0.15), (0.08, -0.54)),
+                    Cubic((0.11, -0.24), (0.14, 0.17), (0.14, 0.54)),
+                    Cubic((0.12, -0.32), (0.81, -0.12), (0.91, 1.0)),
+                    Cubic((0.89, 0.27), (0.82, -0.14), (1.13, 0.12)),
+                ],
+            )],
         ),
         '+' => (
             1.2,

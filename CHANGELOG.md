@@ -6,10 +6,21 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod�
 
 ### Added
 
+- **Units and calculations in French text.** All ten hands write raised ² and ³, ±, ÷, both forms of the inequalities ≤ ≥ ⩽ ⩾ and the micro sign µ.
+
+- **Descending 9 in formulas.** With seeded ductus, a formula writes its 9s either with the cursive form, on the baseline, or with the descending 9 of French handwriting: the loop at digit height, drawn anticlockwise from its top right, then the stem below the baseline, about as deep as the tail of g or y, ending in a small curl to the left. The truth label stays `9`, and one formula keeps one form. The cursive form stays variant 0, so `Ductus::Default` output is unchanged, as is every formula without a 9. With seeded ductus, about half the seeds of a formula with a 9 now draw the descending form.
 - **Font metadata.** `FontParams::metadata` sets the designer, manufacturer, URLs, vendor ID, version, description, unique ID and `head` dates of generated fonts, from Rust, the settings query, `make_font` flags, Python `build_font` and the WebAssembly generator. A provided copyright notice follows the base notice unless `copyright_mode=replace`. Fonts built without metadata are unchanged byte for byte.
+
+### Fixed
+
+- **Acronyms, identifiers and units.** Restore plain, detached capitals in LED, TP1, 5 V and similar labels, even with ornate capitals enabled. Capitals beside digits follow their height. Mixed-case words such as ChatGPT still follow the selected setting.
+
+- After an immediate dot, accent or crossbar, the landing sample belongs to the following joined letter. InkML character ranges no longer count a one-point stroke on the marked letter.
 
 ### Changed
 
+- **Formula spacing.** A function name (`\cos`, `\sin`, `\ln`, `\lim`…) is spaced from its argument and from a letter or digit before it, so `\cos t` no longer reads as *cost*; none before a bracket. A differential d after an integral sign, before a single variable that ends the integrand (or right after the sign), gets a clear space before it however it is spelled (`tdt`, `t\,dt`, `t\,\mathrm{d}t`); a d elsewhere (`a+d`, `dt`, `\frac{dy}{dx}`) stays a letter.
+- **Integral signs.** The sign spans its integrand and any fraction of its row (`\frac{1}{T}\int…`), at least as tall as a fraction of two digits, and stands nearly upright (7° instead of 12°). The upper bound sits just above the top hook, slightly right of its end; the lower bound just below the foot, slightly right of it (∬ after the last sign, ∮ by its sign). A fraction in a bound or a limit is smaller than its script and closer to its bar.
 - **Écriture B f.** The f starts with a hook turned to the right at the t height (1.625 body units), descends to the lower line and ends with the left hook of g, j and y. The bar at body height is a second stroke, drawn from left to right after the stem (pp. 24 and 26, ductus p. 31). The pen lifts before f.
 - **Écriture B joins after f.** The next letter joins from the end of the f bar, as in *fez* and *wharf* (pp. 44 and 48). The preset's `no_join_after` is now `gjy`, and the font codec accepts that group.
 - **Écriture B capitals.** The print capitals now stand at the ascender line, 2.25 body units, like those of Écriture A (figure p. 26). They were 2.52 units tall. The first lowercase letter still starts one lift gap after the capital, except where the bar of t reaches slightly closer after T.

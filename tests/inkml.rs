@@ -23,7 +23,7 @@ fn profile(xml: &str) -> Value {
 
 #[test]
 fn round_trip_channels_ids_and_character_ranges() {
-    let text = "éitaxe à l’été !";
+    let text = "éitaxe à l’été ! 3,2 ± 0,1 µm ² ³ ÷ ≤ ≥ ⩽ ⩾";
     for hand in FrenchHand::ALL {
         let points =
             layout_french_hand(text, 7, &hand.pen(), &FrenchStyle::default(), hand).unwrap();
@@ -206,4 +206,44 @@ fn abi_queries_bytes_and_never_partially_writes() {
     assert!(bytes.iter().all(|b| *b == 0));
     assert_eq!(call(bytes.as_mut_ptr(), bytes.len()), len);
     assert_eq!(bytes, expected.as_bytes());
+}
+
+#[test]
+fn landing_after_an_immediate_mark_starts_the_next_letter() {
+    use inkcommons_cursive::{layout_french_with_marks, MarkSchedule, MarkTiming, Writer};
+    let hand = FrenchHand::Ecole;
+    let immediate = Some(MarkTiming::Letter);
+    for text in ["il", "tl", "él", "e\u{301}l"] {
+        let next = text.chars().count() - 1;
+        let gesture = layout_french_with_marks(
+            text,
+            7,
+            &hand.pen(),
+            &FrenchStyle::default(),
+            hand,
+            &Writer::default(),
+            MarkSchedule {
+                dots: immediate,
+                accents: immediate,
+                t_bars: immediate,
+            },
+        )
+        .unwrap();
+        let traces: Vec<_> = gesture.points.chunk_by(|_, q| q.pen_down != 0).collect();
+        assert_eq!(traces.len(), 3, "{text}");
+        assert!(
+            traces[2].iter().all(|p| p.letter as usize == next),
+            "{text}"
+        );
+        assert_eq!(traces[2][0].x, traces[0].last().unwrap().x);
+        assert_eq!(traces[2][0].y, traces[0].last().unwrap().y);
+        let xml = export_inkml(text, &gesture.points, hand.name(), 7, "fr").unwrap();
+        let spans = &profile(&xml)["truthSpans"];
+        assert_eq!(spans[0]["ink"].as_array().unwrap().len(), 2);
+        assert_eq!(spans[1]["chars"]["start"], next);
+        assert_eq!(
+            spans[1]["ink"],
+            json!([{"stroke": 2, "start": 0, "end": traces[2].len()}])
+        );
+    }
 }
