@@ -246,6 +246,10 @@ A `StyleProfile` changes how a hand is written without changing its letter forms
 | `bend_slowdown` | 1 | 0–3 | Factor on the slowdown in bends |
 | `pressure_curve` | empty | 2–64 values, 0–10 | Pressure along each stroke's arc length. Divided by its mean, it multiplies the hand's pressure law |
 
+`jitter.shape` (neutral 1, range 0–4) scales the variation of letter templates along their modes.
+
+**Letter templates.** `StyleProfile::letters` maps a character to its allographs. Each `Allograph` has a frequency and its strokes in writing order. Each stroke is a `ShapeModel`: mean points at equal arc length, in body heights from the letter's left edge and the baseline, without slant, with up to eight principal `Mode`s. The engine picks an allograph by frequency, or the most frequent one when `variation` is 0. It moves the mean along each mode by a clamped normal coefficient scaled by the mode's standard deviation, `variation` and `jitter.shape`, then draws a smooth spline through the points. The strokes replace the hand's glyph only when their number matches it. The first stroke is the main stroke. The shortest of the remaining strokes become the glyph's marks, as many as it has (dots, bars, accents). The others become its extra strokes. Otherwise the hand's own glyph is kept. Joins into a template follow the same rules as for the hand's letters.
+
 The same seed and profile give the same output. An out-of-range profile returns `LayoutError::InvalidOptions`.
 
 ## Right- and left-handed gestures

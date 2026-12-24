@@ -7,6 +7,7 @@
 //! The engine does not read profile files. A caller maps a profile's
 //! measures to these parameters, for example by fitting them so that the
 //! engine's own ink measures like the profile.
+use std::collections::BTreeMap;
 
 /// Global style parameters. Factors are 1 and offsets 0 in the neutral style.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +60,9 @@ pub struct Jitter {
     /// Relative variation of word spacing, from its own random stream.
     /// The hand has none: 0 is neutral.
     pub word_spacing: f64,
+    /// Variation of letter templates along their modes, in standard
+    /// deviations of the profile. Only letters with a template use it.
+    pub shape: f64,
 }
 
 impl Jitter {
@@ -70,6 +74,7 @@ impl Jitter {
         bow: 1.,
         rhythm: 1.,
         word_spacing: 0.,
+        shape: 1.,
     };
 }
 
@@ -99,16 +104,107 @@ impl Default for GlobalStyle {
     }
 }
 
+/// One principal mode of a shape: a displacement of every mean point.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mode {
+    /// Variance of the coefficient along this mode.
+    pub variance: f64,
+    /// Displacement per mean point, as many as the mean has.
+    pub vector: Vec<(f64, f64)>,
+}
+
+/// Point distribution model of one stroke: points resampled at equal arc
+/// length, in body heights, x from the letter's left edge, y up from the
+/// baseline, without slant.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShapeModel {
+    pub mean: Vec<(f64, f64)>,
+    pub modes: Vec<Mode>,
+}
+
+impl ShapeModel {
+    fn valid(&self) -> bool {
+        let point = |&(x, y): &(f64, f64)| (-8.0..=8.).contains(&x) && (-6.0..=6.).contains(&y);
+        (2..=128).contains(&self.mean.len())
+            && self.mean.iter().all(point)
+            && self.modes.len() <= 8
+            && self.modes.iter().all(|m| {
+                (0.0..=4.).contains(&m.variance)
+                    && m.vector.len() == self.mean.len()
+                    && m.vector.iter().all(point)
+            })
+    }
+
+    /// The mean moved along each mode by a clamped normal coefficient.
+    pub(crate) fn sample(&self, scale: f64, noise: &mut ExtraNoise) -> Vec<(f64, f64)> {
+        let mut points = self.mean.clone();
+        if scale == 0. {
+            return points;
+        }
+        for mode in &self.modes {
+            let b = noise.normal().clamp(-2.5, 2.5) * mode.variance.sqrt() * scale;
+            for (p, v) in points.iter_mut().zip(&mode.vector) {
+                p.0 += b * v.0;
+                p.1 += b * v.1;
+            }
+        }
+        points
+    }
+}
+
+/// One way of writing a letter: its strokes in writing order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Allograph {
+    /// Share of the letter's instances written this way.
+    pub frequency: f64,
+    pub strokes: Vec<ShapeModel>,
+}
+
 /// One writer's style, or the pooled style of a population.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleProfile {
     pub global: GlobalStyle,
+    /// Letter templates by character. A letter without one keeps the
+    /// hand's form.
+    ///
+    /// The strokes of an allograph replace the hand's glyph only when their
+    /// number matches it: the first is the main stroke, then as many of the
+    /// shortest remaining strokes as the glyph has marks (dots, bars,
+    /// accents) become those marks, and the others its extra strokes in
+    /// order. Otherwise the hand's glyph is kept.
+    pub letters: BTreeMap<char, Vec<Allograph>>,
 }
 
 impl StyleProfile {
     pub const NEUTRAL: Self = Self {
         global: GlobalStyle::NEUTRAL,
+        letters: BTreeMap::new(),
     };
+
+    /// The allograph to write: weighted by frequency, or the most frequent
+    /// one without variation.
+    pub(crate) fn allograph(
+        &self,
+        ch: char,
+        variation: f64,
+        noise: &mut ExtraNoise,
+    ) -> Option<&Allograph> {
+        let all = self.letters.get(&ch)?;
+        if variation == 0. || all.len() == 1 {
+            return all
+                .iter()
+                .reduce(|a, b| if b.frequency > a.frequency { b } else { a });
+        }
+        let total: f64 = all.iter().map(|a| a.frequency).sum();
+        let mut pick = (noise.next() + 1.) / 2. * total;
+        for a in all {
+            if pick < a.frequency {
+                return Some(a);
+            }
+            pick -= a.frequency;
+        }
+        all.last()
+    }
 
     /// Whether every parameter is finite and in its range.
     pub fn valid(&self) -> bool {
@@ -123,12 +219,23 @@ impl StyleProfile {
                 .into_iter()
                 .all(|v| (0.0..=4.).contains(&v))
             && (0.0..=0.5).contains(&j.word_spacing)
+            && (0.0..=4.).contains(&j.shape)
             && (0.1..=5.).contains(&g.pause)
             && (0.0..=3.).contains(&g.bend_slowdown)
             && g.pressure_curve.len() <= 64
             && g.pressure_curve.iter().all(|v| (0.0..=10.).contains(v))
             && (g.pressure_curve.is_empty()
                 || (g.pressure_curve.len() >= 2 && g.pressure_curve.iter().sum::<f64>() > 0.))
+            && self.letters.values().all(|all| {
+                !all.is_empty()
+                    && all.len() <= 8
+                    && all.iter().all(|a| {
+                        a.frequency > 0.
+                            && a.frequency <= 1.
+                            && (1..=8).contains(&a.strokes.len())
+                            && a.strokes.iter().all(ShapeModel::valid)
+                    })
+            })
     }
 
     /// Pressure factor at a fraction of a stroke's arc length.
@@ -169,6 +276,18 @@ pub(crate) struct ExtraNoise(u64);
 impl ExtraNoise {
     pub(crate) fn new(seed: u64) -> Self {
         Self(seed ^ 0x9e37_79b9_7f4a_7c15)
+    }
+
+    /// A second independent stream, for letter templates.
+    pub(crate) fn letters(seed: u64) -> Self {
+        Self(seed ^ 0xd1b5_4a32_d192_ed03)
+    }
+
+    /// Standard normal, by the Box-Muller transform.
+    pub(crate) fn normal(&mut self) -> f64 {
+        let u = ((self.next() + 1.) / 2.).max(1e-12);
+        let v = (self.next() + 1.) / 2.;
+        (-2. * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
     }
 
     /// Uniform in [-1, 1].

@@ -1,7 +1,7 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
 use crate::letters::{self, Cubic, Point};
 use crate::school::LetterForms;
-use crate::style::{ExtraNoise, StyleProfile};
+use crate::style::{Allograph, ExtraNoise, StyleProfile};
 use crate::{FrenchHand, LeadIn, PressureContrast, RForm, SchoolFeatures, Writer};
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
@@ -341,6 +341,68 @@ impl Pen {
             false
         });
     }
+}
+
+/// A profile's letter template in place of the hand's glyph, when its
+/// strokes match the glyph's main stroke, extra strokes and marks.
+fn template(
+    glyph: &letters::Glyph,
+    allograph: &Allograph,
+    scale: f64,
+    noise: &mut ExtraNoise,
+) -> Option<letters::Glyph> {
+    let marks = glyph.marks.len();
+    if allograph.strokes.len() != 1 + glyph.extra.len() + marks {
+        return None;
+    }
+    let strokes: Vec<Vec<Point>> = allograph
+        .strokes
+        .iter()
+        .map(|s| s.sample(scale, noise))
+        .collect();
+    let length = |s: &[Point]| s.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
+    let mut rest: Vec<usize> = (1..strokes.len()).collect();
+    rest.sort_by(|&a, &b| {
+        length(&strokes[a])
+            .total_cmp(&length(&strokes[b]))
+            .then(a.cmp(&b))
+    });
+    let is_mark: Vec<usize> = rest.into_iter().take(marks).collect();
+    // Catmull-Rom spline through the points, as cubic Bézier segments.
+    let curve = |p: &[Point]| -> Vec<Cubic> {
+        let n = p.len();
+        (0..n - 1)
+            .map(|i| {
+                let (a, b, c, d) = (
+                    p[i.saturating_sub(1)],
+                    p[i],
+                    p[i + 1],
+                    p[(i + 2).min(n - 1)],
+                );
+                Cubic(
+                    (b.0 + (c.0 - a.0) / 6., b.1 + (c.1 - a.1) / 6.),
+                    (c.0 - (d.0 - b.0) / 6., c.1 - (d.1 - b.1) / 6.),
+                    c,
+                )
+            })
+            .collect()
+    };
+    let (mut extra, mut mark_strokes) = (Vec::new(), Vec::new());
+    for (i, s) in strokes.iter().enumerate().skip(1) {
+        if is_mark.contains(&i) {
+            mark_strokes.push((s[0], s[s.len() - 1]));
+        } else {
+            extra.push((s[0], curve(s)));
+        }
+    }
+    let right = strokes.iter().flatten().map(|p| p.0).fold(0., f64::max);
+    Some(letters::Glyph {
+        start: strokes[0][0],
+        path: curve(&strokes[0]),
+        extra,
+        advance: glyph.advance.map(|_| right),
+        marks: mark_strokes,
+    })
 }
 
 fn distance(a: Point, b: Point) -> f64 {
@@ -694,6 +756,7 @@ pub(crate) fn plan_styled(
         ((random >> 32) as f64 / u32::MAX as f64 * 2. - 1.) * options.variation
     };
     let mut extra = ExtraNoise::new(seed);
+    let mut letter_noise = ExtraNoise::letters(seed);
     let mut pen = Pen::default();
     let mut pending = Vec::new();
     let mut marks = Vec::new();
@@ -797,6 +860,12 @@ pub(crate) fn plan_styled(
             letters::glyph(forms, ch, joined, high, terminal, style.o_exit, rhythm)
         }
         .ok_or(LayoutError::UnsupportedCharacter(ch))?;
+        if let Some(allograph) = profile.allograph(ch, options.variation, &mut letter_noise) {
+            let scale = options.variation * jitter.shape;
+            if let Some(t) = template(&glyph, allograph, scale, &mut letter_noise) {
+                glyph = t;
+            }
+        }
         // A fresh lead-in needs its own space. Overlap the preceding
         // exit with the bowl only when the next stroke starts on the bowl.
         if let (Some(s), Some(round)) = (school, next.filter(|_| before_round)) {
