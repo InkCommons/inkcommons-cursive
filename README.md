@@ -250,6 +250,14 @@ A `StyleProfile` changes how a hand is written without changing its letter forms
 
 **Letter templates.** `StyleProfile::letters` maps a character to its allographs. Each `Allograph` has a frequency and its strokes in writing order. Each stroke is a `ShapeModel`: mean points at equal arc length, in body heights from the letter's left edge and the baseline, without slant, with up to eight principal `Mode`s. The engine picks an allograph by frequency, or the most frequent one when `variation` is 0. It moves the mean along each mode by a clamped normal coefficient scaled by the mode's standard deviation, `variation` and `jitter.shape`, then draws a smooth spline through the points. The strokes replace the hand's glyph only when their number matches it. The first stroke is the main stroke. The shortest of the remaining strokes become the glyph's marks, as many as it has (dots, bars, accents). The others become its extra strokes. Otherwise the hand's own glyph is kept. Joins into a template follow the same rules as for the hand's letters.
 
+**Joins.** `StyleProfile::joins` maps a pair of letters, in writing order, to a `JoinStyle`:
+
+- `p_connect`, from 0 to 1, is the share of the pair's boundaries written without a lift. Below 1 the pen lifts where the hand would join, drawn by seed. Without variation the pen lifts when the share is below one half. A profile cannot join letters that the hand writes apart.
+- `exit_height` and `entry_height`, from −1 to 3 body heights, move the first letter's exit and the end of the second letter's incoming join.
+- `curve` is an optional `ShapeModel` of the join from the exit at (0, 0) to the entry at (1, 0), y up, in chord lengths. It replaces the hand's connecting curve.
+
+Pairs without a style keep the hand's joins.
+
 The same seed and profile give the same output. An out-of-range profile returns `LayoutError::InvalidOptions`.
 
 ## Right- and left-handed gestures

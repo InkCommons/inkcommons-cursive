@@ -31,7 +31,7 @@ pub use school::{
 #[cfg(feature = "opentype")]
 pub mod opentype;
 mod style;
-pub use style::{Allograph, GlobalStyle, Jitter, Mode, ShapeModel, StyleProfile};
+pub use style::{Allograph, GlobalStyle, Jitter, JoinStyle, Mode, ShapeModel, StyleProfile};
 mod symbols;
 mod writer;
 pub use writer::{Crossbar, HandPosition, Handedness, Writer};

@@ -25,6 +25,28 @@ impl Glyph {
             .map_or(&mut self.path, |(_, path)| path)
     }
 
+    /// Move the exit to a height, with its last handle, keeping the tangent.
+    pub(crate) fn set_exit_height(&mut self, h: f64) {
+        if let Some(last) = self.final_path().last_mut() {
+            let dy = h - last.2 .1;
+            last.1 .1 += dy;
+            last.2 .1 = h;
+        }
+    }
+
+    /// Move the end of the incoming join (the first anchor) to a height.
+    pub(crate) fn set_entry_height(&mut self, h: f64) {
+        let Some(first) = self.path.first_mut() else {
+            return;
+        };
+        let dy = h - first.2 .1;
+        first.1 .1 += dy;
+        first.2 .1 = h;
+        if let Some(second) = self.path.get_mut(1) {
+            second.0 .1 += dy;
+        }
+    }
+
     pub(crate) fn end(&self) -> Point {
         self.extra
             .last()
