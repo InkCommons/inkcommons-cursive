@@ -158,6 +158,11 @@ pub struct Allograph {
     /// Share of the letter's instances written this way.
     pub frequency: f64,
     pub strokes: Vec<ShapeModel>,
+    /// Draw these strokes even when their structure differs from the hand's
+    /// glyph, and for characters the hand lacks: the first stroke takes the
+    /// incoming join, the others follow in order after a lift each, and the
+    /// pen lifts after the letter. Marks are then not deferred.
+    pub own_structure: bool,
 }
 
 /// How a writer joins one pair of letters.
@@ -205,11 +210,11 @@ pub struct StyleProfile {
     /// Letter templates by character. A letter without one keeps the
     /// hand's form.
     ///
-    /// The strokes of an allograph replace the hand's glyph only when their
-    /// number matches it: the first is the main stroke, then as many of the
-    /// shortest remaining strokes as the glyph has marks (dots, bars,
-    /// accents) become those marks, and the others its extra strokes in
-    /// order. Otherwise the hand's glyph is kept.
+    /// When the number of strokes of an allograph matches the hand's glyph,
+    /// the first is the main stroke, then as many of the shortest remaining
+    /// strokes as the glyph has marks (dots, bars, accents) become those
+    /// marks, and the others its extra strokes in order. Otherwise the
+    /// hand's glyph is kept, unless the allograph has `own_structure`.
     pub letters: BTreeMap<char, Vec<Allograph>>,
     /// Join styles by pair of letters, in writing order.
     pub joins: BTreeMap<(char, char), JoinStyle>,
@@ -245,6 +250,13 @@ impl StyleProfile {
             pick -= a.frequency;
         }
         all.last()
+    }
+
+    /// Whether some allograph of `ch` is drawn with its own structure.
+    pub(crate) fn own(&self, ch: char) -> bool {
+        self.letters
+            .get(&ch)
+            .is_some_and(|all| all.iter().any(|a| a.own_structure))
     }
 
     /// Whether every parameter is finite and in its range.

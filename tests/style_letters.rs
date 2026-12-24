@@ -88,6 +88,7 @@ fn a_template_replaces_the_hand_s_letter() {
         'o',
         vec![Allograph {
             frequency: 1.,
+            own_structure: false,
             strokes: vec![shape(o, vec![])],
         }],
     );
@@ -116,6 +117,7 @@ fn modes_vary_with_the_seed_and_vanish_without_variation() {
         'o',
         vec![Allograph {
             frequency: 1.,
+            own_structure: false,
             strokes: vec![shape(o.clone(), vec![widen(&o, 1.)])],
         }],
     );
@@ -145,10 +147,12 @@ fn allographs_follow_their_frequencies() {
         vec![
             Allograph {
                 frequency: 0.7,
+                own_structure: false,
                 strokes: vec![shape(narrow, vec![])],
             },
             Allograph {
                 frequency: 0.3,
+                own_structure: false,
                 strokes: vec![shape(wide, vec![])],
             },
         ],
@@ -174,6 +178,7 @@ fn the_shortest_extra_stroke_becomes_the_dot() {
         'i',
         vec![Allograph {
             frequency: 1.,
+            own_structure: false,
             strokes: vec![shape(stem, vec![]), shape(dot, vec![])],
         }],
     );
@@ -192,6 +197,7 @@ fn a_template_that_does_not_fit_the_glyph_is_ignored() {
         'o',
         vec![Allograph {
             frequency: 1.,
+            own_structure: false,
             strokes: vec![shape(o.clone(), vec![]); 3],
         }],
     );
@@ -209,14 +215,17 @@ fn invalid_templates_are_refused() {
         vec![],
         vec![Allograph {
             frequency: 0.,
+            own_structure: false,
             strokes: vec![shape(o.clone(), vec![])],
         }],
         vec![Allograph {
             frequency: 1.,
+            own_structure: false,
             strokes: vec![shape(vec![(0., 0.)], vec![])],
         }],
         vec![Allograph {
             frequency: 1.,
+            own_structure: false,
             strokes: vec![shape(
                 o.clone(),
                 vec![Mode {
@@ -227,6 +236,7 @@ fn invalid_templates_are_refused() {
         }],
         vec![Allograph {
             frequency: 1.,
+            own_structure: false,
             strokes: vec![shape(vec![(f64::NAN, 0.), (1., 1.)], vec![])],
         }],
     ] {
@@ -235,4 +245,81 @@ fn invalid_templates_are_refused() {
             Err(LayoutError::InvalidOptions)
         );
     }
+}
+
+fn own(strokes: Vec<Vec<(f64, f64)>>) -> Allograph {
+    Allograph {
+        frequency: 1.,
+        strokes: strokes.into_iter().map(|m| shape(m, vec![])).collect(),
+        own_structure: true,
+    }
+}
+
+/// A print M in four strokes: two stems and two diagonals, narrow.
+fn print_m() -> Vec<Vec<(f64, f64)>> {
+    vec![
+        vec![(0., 0.), (0., 1.2), (0., 2.4)],
+        vec![(0., 2.4), (0.3, 1.6), (0.6, 0.8)],
+        vec![(0.6, 0.8), (0.9, 1.6), (1.2, 2.4)],
+        vec![(1.2, 2.4), (1.2, 1.2), (1.2, 0.)],
+    ]
+}
+
+#[test]
+fn a_writer_s_own_structure_replaces_a_glyph_that_does_not_fit() {
+    let lifts = |g: &Gesture, i| letter(g, i).iter().filter(|q| q.pen_down == 0).count();
+    let forced = with_letter('M', vec![own(print_m())]);
+    let kept = with_letter(
+        'M',
+        vec![Allograph {
+            own_structure: false,
+            ..own(print_m())
+        }],
+    );
+    let plain = draw("Merci", 2, &still(), &StyleProfile::NEUTRAL);
+    assert_eq!(draw("Merci", 2, &still(), &kept), plain);
+    let g = draw("Merci", 2, &still(), &forced);
+    assert_eq!(lifts(&g, 0), 4);
+    let (w, h) = extent(&letter(&g, 0));
+    assert!(
+        (w - 1.2 * BODY).abs() < 0.02 && (h - 2.4 * BODY).abs() < 0.02,
+        "{w} {h}"
+    );
+    // The pen lifts after it; the next letter starts to its right.
+    assert_eq!(lifts(&g, 1), 1);
+    let right = letter(&g, 0).iter().map(|q| q.x).fold(f64::MIN, f64::max);
+    assert!(letter(&g, 1)[0].x > right);
+    assert_eq!(g, draw("Merci", 2, &still(), &forced));
+}
+
+#[test]
+fn own_forms_write_symbols_and_characters_the_hand_lacks() {
+    let bang = with_letter(
+        '!',
+        vec![own(vec![
+            vec![(0.1, 2.4), (0.08, 1.6), (0.05, 0.6)],
+            vec![(0.04, 0.05), (0.05, 0.)],
+        ])],
+    );
+    let plain = draw("oui !", 1, &still(), &StyleProfile::NEUTRAL);
+    let g = draw("oui !", 1, &still(), &bang);
+    assert_ne!(letter(&plain, 4), letter(&g, 4));
+    assert_eq!(letter(&g, 4).iter().filter(|q| q.pen_down == 0).count(), 2);
+    // The letters before it keep their path.
+    let xy =
+        |g: &Gesture, i| -> Vec<(f64, f64)> { letter(g, i).iter().map(|q| (q.x, q.y)).collect() };
+    assert_eq!(xy(&plain, 0), xy(&g, 0));
+
+    let missing = '\u{2042}';
+    let text = format!("a{missing}");
+    assert_eq!(
+        try_draw(&text, 1, &still(), &StyleProfile::NEUTRAL),
+        Err(LayoutError::UnsupportedCharacter(missing))
+    );
+    let p = with_letter(
+        missing,
+        vec![own(vec![vec![(0., 0.), (0.5, 1.), (1., 0.)]])],
+    );
+    let g = draw(&text, 1, &still(), &p);
+    assert!(!letter(&g, 1).is_empty());
 }
