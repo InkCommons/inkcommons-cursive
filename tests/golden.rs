@@ -16,7 +16,10 @@ const TEXTS: [&str; 4] = [
     "abcdefghijklmnopqrstuvwxyz",
 ];
 const SEEDS: [u64; 2] = [0, 7];
-const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/golden_hands.txt");
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/golden_hands.txt"
+);
 
 /// FNV-1a over the points and mark spans. Values are rounded to 1e-9 so the
 /// fingerprint does not depend on the last bit of a platform's libm.
@@ -120,5 +123,9 @@ fn every_named_hand_matches_its_golden_fingerprint() {
         .filter(|(a, b)| *a != b)
         .map(|(a, _)| *a)
         .collect();
-    assert!(changed.is_empty(), "changed renderings:\n{}", changed.join("\n"));
+    assert!(
+        changed.is_empty(),
+        "changed renderings:\n{}",
+        changed.join("\n")
+    );
 }

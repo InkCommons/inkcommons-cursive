@@ -231,6 +231,23 @@ Rust callers can pass a `MarkSchedule` to `layout_french_with_marks` or set `Pag
 
 See the [French school study](docs/french-school-study.md), [references](docs/french-cursive-references.md) and [profile design](docs/writing-profiles.md). The separate `trace_mask` / `trace_skeleton` functions compute an illustrative traversal of a raster skeleton. Text generation does not use this traversal.
 
+## Writer style profiles
+
+A `StyleProfile` changes how a hand is written without changing its letter forms. Pass it to `layout_french_styled` or `layout_school_styled`. `StyleProfile::NEUTRAL`, the default, draws every hand exactly as the functions without a profile do. Golden fingerprints of every hand in `tests/golden.rs` check this. The engine does not read profile files. A caller maps a graphometric profile's measures to these parameters, for example by fitting them until the engine's own ink measures like the profile.
+
+| Global style | Neutral | Range | Effect |
+| --- | --- | --- | --- |
+| `size` | 1 | 0.25–4 | Scale of the whole output. Timing is kept, so speed in x-heights per second does not change |
+| `ascender`, `descender` | 1, 1 | 0.4–2.5 | Stretch of the parts more than a quarter body above the body (ascenders, capitals, high marks) or below the baseline (descenders) |
+| `letter_spacing` | 0 | −0.3–1 | Extra space after each letter, in body heights. Joins stretch to cross it |
+| `baseline_angle` | 0 | −10–10 | Line angle in degrees, positive when it descends to the right |
+| `jitter` | 1 each, word spacing 0 | 0–4, word spacing 0–0.5 | Separate scales of the seeded variation of height, width, baseline, lean, bow and join rhythm. Word spacing varies only when its scale is above 0, from a random stream of its own |
+| `pause` | 1 | 0.1–5 | Factor on pen-up times |
+| `bend_slowdown` | 1 | 0–3 | Factor on the slowdown in bends |
+| `pressure_curve` | empty | 2–64 values, 0–10 | Pressure along each stroke's arc length. Divided by its mean, it multiplies the hand's pressure law |
+
+The same seed and profile give the same output. An out-of-range profile returns `LayoutError::InvalidOptions`.
+
 ## Right- and left-handed gestures
 
 Choose a writer independently of the five historical styles. The default keeps the original stroke order. The left-handed example crosses a lowercase **t** from right to left. Either writer can use either direction. Capital letters, accents, slant and the left-to-right progression of the word stay unchanged.
