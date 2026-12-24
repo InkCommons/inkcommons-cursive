@@ -6,6 +6,8 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod�
 
 ### Added
 
+- **Writer style profiles.** `StyleProfile` holds global style parameters measured from handwriting: size, ascender and descender stretch, letter spacing, baseline angle, separate variation scales, pauses, bend slowdown and a pressure curve along each stroke. `layout_french_styled` and `layout_school_styled` take a profile. The neutral profile leaves every hand unchanged, checked by golden fingerprints of all hands.
+
 - **Ruled École variants.** Full and compact loops with ornate or block capitals, four font presets and explicit writer and mark timing controls for customized school hands. Connecting school capitals gain new loops and entry strokes.
 
 - **Units and calculations in French text.** All ten hands write raised ² and ³, ±, ÷, both forms of the inequalities ≤ ≥ ⩽ ⩾ and the micro sign µ.

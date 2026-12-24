@@ -1,6 +1,7 @@
 //! Ordered, letter-based vector trajectories for an experimental cursive hand.
 use crate::letters::{self, Cubic, Point};
 use crate::school::LetterForms;
+use crate::style::{ExtraNoise, StyleProfile};
 use crate::{FrenchHand, LeadIn, PressureContrast, RForm, SchoolFeatures, Writer};
 
 /// One generated point. Coordinates use an abstract unit with a baseline at 0.
@@ -187,6 +188,9 @@ const BODY: f64 = 0.42;
 /// Space after a lift that ends a letter's exit, in layout units.
 pub(crate) const LIFT_GAP: f64 = 0.12;
 
+/// Band around the body, in body heights, that style stretches leave alone.
+const OVERSHOOT: f64 = 0.25;
+
 struct Frame {
     origin: f64,
     baseline: f64,
@@ -194,6 +198,9 @@ struct Frame {
     height: f64,
     lean: f64,
     bow: f64,
+    /// Stretch above the body and below the baseline (style profile).
+    ascender: f64,
+    descender: f64,
 }
 
 impl Frame {
@@ -231,6 +238,14 @@ impl Frame {
 
     // Smooth displacement in local coordinates keeps retraced points aligned.
     fn map(&self, (x, y): Point) -> Point {
+        // Overshoots and curve handles near the body lines keep their place.
+        let y = if y > 1. + OVERSHOOT && self.ascender != 1. {
+            1. + OVERSHOOT + (y - 1. - OVERSHOOT) * self.ascender
+        } else if y < -OVERSHOOT && self.descender != 1. {
+            -OVERSHOOT + (y + OVERSHOOT) * self.descender
+        } else {
+            y
+        };
         let bend = self.bow * (x * 3.1 + y * 1.7).sin();
         (
             self.origin + BODY * (x * self.width + y * self.lean + bend),
@@ -341,6 +356,19 @@ pub(crate) fn dynamics(
     hand: FrenchHand,
     writer: Writer,
 ) {
+    dynamics_styled(points, options, hand, writer, &StyleProfile::NEUTRAL);
+}
+
+/// [`dynamics`] with a style profile's pauses, bend slowdown and pressure
+/// curve. The display transform of the profile is applied by the caller.
+pub(crate) fn dynamics_styled(
+    points: &mut [PenPoint],
+    options: &CursiveOptions,
+    hand: FrenchHand,
+    writer: Writer,
+    profile: &StyleProfile,
+) {
+    let global = &profile.global;
     // Resolve the tangent in the nib frame before evaluating the style's pressure law.
     let (sin, cos) = (-writer.nib_rotation()).to_radians().sin_cos();
     let mut time = 0.;
@@ -348,7 +376,7 @@ pub(crate) fn dynamics(
     for stroke in points.chunk_by_mut(|_, b| b.pen_down != 0) {
         let xy = |p: &PenPoint| (p.x, p.y);
         if let Some(last) = previous {
-            time += 75. + distance(last, xy(&stroke[0])).sqrt() * 65.;
+            time += (75. + distance(last, xy(&stroke[0])).sqrt() * 65.) * global.pause;
         }
         previous = stroke.last().map(xy);
         let mut arc = vec![0.; stroke.len()];
@@ -376,7 +404,9 @@ pub(crate) fn dynamics(
             let taper = (edge / 0.115).min(1.);
             let ds = if i > 0 { arc[i] - arc[i - 1] } else { 0. };
             if i > 0 {
-                time += (ds * (192. + 183. * bend.sqrt() + 110. * (1. - taper))).max(0.001);
+                time += (ds
+                    * (192. + 183. * global.bend_slowdown * bend.sqrt() + 110. * (1. - taper)))
+                    .max(0.001);
             }
             let direction = unit(a, c);
             let weight = hand.weight((
@@ -384,11 +414,15 @@ pub(crate) fn dynamics(
                 sin * direction.0 + cos * direction.1,
             ));
             load += (weight - load) * (1. - (-ds / 0.027).exp());
-            let pressure = if length < 0.05 {
+            let mut pressure = if length < 0.05 {
                 0.73
             } else {
                 (0.04 + 0.96 * load) * (0.16 + 0.84 * taper)
             };
+            if !global.pressure_curve.is_empty() {
+                let s = if length > 0. { arc[i] / length } else { 0. };
+                pressure = (pressure * profile.pressure_at(s)).clamp(0., 1.);
+            }
             stroke[i].pressure =
                 options.pressure_min + pressure * (options.pressure_max - options.pressure_min);
             stroke[i].time_ms = time / options.speed;
@@ -450,8 +484,43 @@ pub fn layout_french_with_marks(
     writer: &Writer,
     schedule: MarkSchedule,
 ) -> Result<Gesture, LayoutError> {
-    let mut ink = plan_latin(text, seed, options, style, &hand.into(), writer, schedule)?;
-    dynamics(&mut ink.points, options, hand, *writer);
+    layout_french_styled(
+        text,
+        seed,
+        options,
+        style,
+        hand,
+        writer,
+        schedule,
+        &StyleProfile::NEUTRAL,
+    )
+}
+
+/// [`layout_french_with_marks`] in a writer's style. The neutral profile
+/// draws exactly what [`layout_french_with_marks`] draws.
+#[allow(clippy::too_many_arguments)]
+pub fn layout_french_styled(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    hand: FrenchHand,
+    writer: &Writer,
+    schedule: MarkSchedule,
+    profile: &StyleProfile,
+) -> Result<Gesture, LayoutError> {
+    let (mut ink, _) = plan_styled(
+        text,
+        seed,
+        options,
+        style,
+        &hand.into(),
+        writer,
+        schedule,
+        profile,
+    )?;
+    dynamics_styled(&mut ink.points, options, hand, *writer, profile);
+    profile.place(&mut ink.points);
     Ok(ink)
 }
 
@@ -501,17 +570,45 @@ pub fn layout_school_with_marks(
     writer: &Writer,
     schedule: MarkSchedule,
 ) -> Result<Gesture, LayoutError> {
+    layout_school_styled(
+        text,
+        seed,
+        options,
+        style,
+        features,
+        writer,
+        schedule,
+        &StyleProfile::NEUTRAL,
+    )
+}
+
+/// [`layout_school_with_marks`] in a writer's style. The neutral profile
+/// draws exactly what [`layout_school_with_marks`] draws.
+#[allow(clippy::too_many_arguments)]
+pub fn layout_school_styled(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    features: &SchoolFeatures,
+    writer: &Writer,
+    schedule: MarkSchedule,
+    profile: &StyleProfile,
+) -> Result<Gesture, LayoutError> {
     let forms = LetterForms {
         hand: FrenchHand::Ecole,
         school: Some(*features),
     };
-    let mut ink = plan_latin(text, seed, options, style, &forms, writer, schedule)?;
+    let (mut ink, _) = plan_styled(
+        text, seed, options, style, &forms, writer, schedule, profile,
+    )?;
     let nib = if features.contrast == PressureContrast::Pointed {
         FrenchHand::Anglaise
     } else {
         FrenchHand::Ecole
     };
-    dynamics(&mut ink.points, options, nib, *writer);
+    dynamics_styled(&mut ink.points, options, nib, *writer, profile);
+    profile.place(&mut ink.points);
     Ok(ink)
 }
 
@@ -547,10 +644,36 @@ pub(crate) fn plan_with_advance(
     writer: &Writer,
     schedule: MarkSchedule,
 ) -> Result<(Gesture, Vec<f64>), LayoutError> {
+    plan_styled(
+        text,
+        seed,
+        options,
+        style,
+        forms,
+        writer,
+        schedule,
+        &StyleProfile::NEUTRAL,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plan_styled(
+    text: &str,
+    seed: u64,
+    options: &CursiveOptions,
+    style: &FrenchStyle,
+    forms: &LetterForms,
+    writer: &Writer,
+    schedule: MarkSchedule,
+    profile: &StyleProfile,
+) -> Result<(Gesture, Vec<f64>), LayoutError> {
     let school = forms.school.as_ref();
+    let global = &profile.global;
+    let jitter = global.jitter;
     if school
         .and_then(|s| s.proportions)
         .is_some_and(|p| !p.valid())
+        || !profile.valid()
         || !writer.valid()
         || !options.valid()
         || !(0.40..=1.0).contains(&style.o_exit)
@@ -570,6 +693,7 @@ pub(crate) fn plan_with_advance(
             .wrapping_add(1442695040888963407);
         ((random >> 32) as f64 / u32::MAX as f64 * 2. - 1.) * options.variation
     };
+    let mut extra = ExtraNoise::new(seed);
     let mut pen = Pen::default();
     let mut pending = Vec::new();
     let mut marks = Vec::new();
@@ -615,7 +739,11 @@ pub(crate) fn plan_with_advance(
         context = context.after(ch);
         if matches!(ch, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
             let narrow = matches!(ch, '\u{202f}' | '\u{2009}');
-            cursor += options.word_spacing * if narrow { 0.5 } else { 1. };
+            let mut space = options.word_spacing * if narrow { 0.5 } else { 1. };
+            if jitter.word_spacing > 0. {
+                space *= 1. + jitter.word_spacing * extra.next();
+            }
+            cursor += space;
             baseline = 0.;
             prev = None;
             continue;
@@ -628,6 +756,8 @@ pub(crate) fn plan_with_advance(
                 height: 1.,
                 lean: 0.,
                 bow: 0.,
+                ascender: global.ascender,
+                descender: global.descender,
             };
             for (start, path) in strokes {
                 pen.push(frame.map(start), index as u32, false);
@@ -660,7 +790,7 @@ pub(crate) fn plan_with_advance(
             });
         let joined = prev.is_some() && !ch.is_uppercase();
         let high = prev.is_some_and(high_exit);
-        let rhythm = noise() * 0.055;
+        let rhythm = noise() * 0.055 * jitter.rhythm;
         let mut glyph = if plain {
             letters::plain_capital(ch, terminal || detached_exit)
         } else {
@@ -704,15 +834,17 @@ pub(crate) fn plan_with_advance(
                 scale = ruling.upper_height / if plain { 2.52 } else { 2.74 };
             }
         }
-        baseline = baseline * 0.64 + noise() * 0.026;
-        lean = lean * 0.48 + noise() * 0.046;
+        baseline = baseline * 0.64 + noise() * 0.026 * jitter.baseline;
+        lean = lean * 0.48 + noise() * 0.046 * jitter.lean;
         let mut frame = Frame {
             origin: cursor,
             baseline,
-            width: scale * (1. + noise() * 0.091),
-            height: scale * (1. + noise() * 0.098),
+            width: scale * (1. + noise() * 0.091 * jitter.width),
+            height: scale * (1. + noise() * 0.098 * jitter.height),
             lean,
-            bow: noise() * 0.025,
+            bow: noise() * 0.025 * jitter.bow,
+            ascender: global.ascender,
+            descender: global.descender,
         };
         // A detached capital ends the cursive run. Without an incoming join
         // the first lowercase letter starts one lift after the capital's ink,
@@ -769,6 +901,9 @@ pub(crate) fn plan_with_advance(
             && school.is_some_and(|s| s.print_capitals && s.mid_height_joins)
         {
             cursor += 0.16 * BODY;
+        }
+        if global.letter_spacing != 0. {
+            cursor += BODY * global.letter_spacing;
         }
         // A t bar is a separate stroke. Reverse only its anchors, before the
         // normal mark scheduler computes pen lifts, pressure and timing.

@@ -92,7 +92,7 @@ pub(super) fn initial(ch: char) -> Option<Glyph> {
             marks.push(((0.49, 1.30), (1.60, 1.30)));
             advance = Some(2.29);
         }
-        'H' | 'I' | 'J' | 'K' => {
+        'H'..='K' => {
             start = (0.31, 1.98);
             c(-0.20, 2.84, 0.35, 2.73, 0.79, 2.67);
             if letter == 'J' {
