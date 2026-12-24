@@ -160,6 +160,44 @@ pub struct Allograph {
     pub strokes: Vec<ShapeModel>,
 }
 
+/// How a writer joins one pair of letters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinStyle {
+    /// Share of the pair's boundaries written without a pen lift. Below 1,
+    /// the pen lifts where the hand would join, as often as the share says
+    /// (without variation: when it is below one half). The profile cannot
+    /// join letters that the hand writes apart.
+    pub p_connect: f64,
+    /// Height of the first letter's exit, in body heights.
+    pub exit_height: Option<f64>,
+    /// Height at the end of the second letter's incoming join.
+    pub entry_height: Option<f64>,
+    /// Path of the join from the exit at (0, 0) to the entry at (1, 0), y up,
+    /// in chord lengths. Without it the hand's join is kept.
+    pub curve: Option<ShapeModel>,
+}
+
+impl JoinStyle {
+    fn valid(&self) -> bool {
+        let height = |h: Option<f64>| h.is_none_or(|h| (-1.0..=3.).contains(&h));
+        (0.0..=1.).contains(&self.p_connect)
+            && height(self.exit_height)
+            && height(self.entry_height)
+            && self.curve.as_ref().is_none_or(ShapeModel::valid)
+    }
+
+    /// Whether to lift instead of joining, drawn from the join stream.
+    pub(crate) fn lifts(&self, variation: f64, noise: &mut ExtraNoise) -> bool {
+        if self.p_connect >= 1. {
+            false
+        } else if variation == 0. {
+            self.p_connect < 0.5
+        } else {
+            (noise.next() + 1.) / 2. >= self.p_connect
+        }
+    }
+}
+
 /// One writer's style, or the pooled style of a population.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleProfile {
@@ -173,12 +211,15 @@ pub struct StyleProfile {
     /// accents) become those marks, and the others its extra strokes in
     /// order. Otherwise the hand's glyph is kept.
     pub letters: BTreeMap<char, Vec<Allograph>>,
+    /// Join styles by pair of letters, in writing order.
+    pub joins: BTreeMap<(char, char), JoinStyle>,
 }
 
 impl StyleProfile {
     pub const NEUTRAL: Self = Self {
         global: GlobalStyle::NEUTRAL,
         letters: BTreeMap::new(),
+        joins: BTreeMap::new(),
     };
 
     /// The allograph to write: weighted by frequency, or the most frequent
@@ -236,6 +277,7 @@ impl StyleProfile {
                             && a.strokes.iter().all(ShapeModel::valid)
                     })
             })
+            && self.joins.values().all(JoinStyle::valid)
     }
 
     /// Pressure factor at a fraction of a stroke's arc length.
@@ -281,6 +323,11 @@ impl ExtraNoise {
     /// A second independent stream, for letter templates.
     pub(crate) fn letters(seed: u64) -> Self {
         Self(seed ^ 0xd1b5_4a32_d192_ed03)
+    }
+
+    /// A third independent stream, for joins.
+    pub(crate) fn joins(seed: u64) -> Self {
+        Self(seed ^ 0x2545_f491_4f6c_dd1d)
     }
 
     /// Standard normal, by the Box-Muller transform.

@@ -6,6 +6,7 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod√
 
 ### Added
 
+- **Joins per pair in style profiles.** `StyleProfile::joins` sets, per pair of letters, a connection rate that can lift the pen where the hand joins, exit and entry heights, and an optional join curve with modes. Pairs without a style, and every hand without a profile, are unchanged.
 - **Letter templates in style profiles.** `StyleProfile::letters` holds allographs per character, each with a frequency and a shape model per stroke (mean and principal modes). Seeded allograph choice and mode sampling replace the hand's glyph when the stroke count fits it. Letters without a template, and every hand without a profile, are unchanged.
 - **Writer style profiles.** `StyleProfile` holds global style parameters measured from handwriting: size, ascender and descender stretch, letter spacing, baseline angle, separate variation scales, pauses, bend slowdown and a pressure curve along each stroke. `layout_french_styled` and `layout_school_styled` take a profile. The neutral profile leaves every hand unchanged, checked by golden fingerprints of all hands.
 

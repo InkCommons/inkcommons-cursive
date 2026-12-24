@@ -343,6 +343,35 @@ impl Pen {
     }
 }
 
+/// A join along a profile's curve, given from the exit at (0, 0) to the
+/// entry at (1, 0), with y up and lengths in chord lengths.
+fn trace_join(pen: &mut Pen, a: Point, b: Point, curve: &[Point], letter: u32) {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    // World y points down: "up" is the chord turned anticlockwise on paper.
+    let map = |(u, v): Point| (a.0 + u * dx + v * dy, a.1 + u * dy - v * dx);
+    let mut points: Vec<Point> = curve.iter().copied().map(map).collect();
+    points[0] = a;
+    let last = points.len() - 1;
+    points[last] = b;
+    let n = points.len();
+    for i in 0..n - 1 {
+        let (p, q, r, s) = (
+            points[i.saturating_sub(1)],
+            points[i],
+            points[i + 1],
+            points[(i + 2).min(n - 1)],
+        );
+        pen.trace(
+            Cubic(
+                (q.0 + (r.0 - p.0) / 6., q.1 + (r.1 - p.1) / 6.),
+                (r.0 - (s.0 - q.0) / 6., r.1 - (s.1 - q.1) / 6.),
+                r,
+            ),
+            letter,
+        );
+    }
+}
+
 /// A profile's letter template in place of the hand's glyph, when its
 /// strokes match the glyph's main stroke, extra strokes and marks.
 fn template(
@@ -757,6 +786,7 @@ pub(crate) fn plan_styled(
     };
     let mut extra = ExtraNoise::new(seed);
     let mut letter_noise = ExtraNoise::letters(seed);
+    let mut join_noise = ExtraNoise::joins(seed);
     let mut pen = Pen::default();
     let mut pending = Vec::new();
     let mut marks = Vec::new();
@@ -845,12 +875,20 @@ pub(crate) fn plan_styled(
         let before_x = lift_rounds && school.is_some() && next == Some('x');
         // A hooked f starts on its upper hook, never from a join.
         let before_f = next == Some('f') && school.is_some_and(|s| s.hooked_f());
+        let outgoing = next
+            .filter(|_| !terminal)
+            .and_then(|n| profile.joins.get(&(ch, n)));
+        let incoming = prev.and_then(|p| profile.joins.get(&(p, ch)));
+        // The profile's connection rate can lift where the hand joins.
+        let profile_lift = !(before_round || before_x || before_f)
+            && outgoing.is_some_and(|j| j.lifts(options.variation, &mut join_noise));
         let detached_exit = ch == 'X'
             || (ch == 'q' && school.is_none())
             || school.is_some_and(|s| {
                 (!s.join_capitals && ch.is_uppercase())
                     || s.no_join_after.contains(letters::base(ch))
-            });
+            })
+            || profile_lift;
         let joined = prev.is_some() && !ch.is_uppercase();
         let high = prev.is_some_and(high_exit);
         let rhythm = noise() * 0.055 * jitter.rhythm;
@@ -883,6 +921,16 @@ pub(crate) fn plan_styled(
         }
         // Fit detached print capitals to the same ruling as the upper loops,
         // in both 2013 models (figures pp. 17 and 26).
+        // Join heights from the profile, in body heights from the baseline.
+        if let Some(h) = outgoing
+            .and_then(|j| j.exit_height)
+            .filter(|_| !detached_exit)
+        {
+            glyph.set_exit_height(h);
+        }
+        if let Some(h) = incoming.and_then(|j| j.entry_height).filter(|_| joined) {
+            glyph.set_entry_height(h);
+        }
         let mut scale = 1.;
         if let Some(model) = school.filter(|s| plain && s.print_capitals) {
             if model.mid_height_joins && letters::base(ch) == 'I' {
@@ -934,7 +982,13 @@ pub(crate) fn plan_styled(
             let v = (pen.last.0 - p.x, pen.last.1 - p.y);
             let d = v.0.hypot(v.1);
             let length = distance(pen.last, frame.map(path[0].0));
-            if d > 1e-8 && v.0 > 0. {
+            let curve = incoming.and_then(|j| j.curve.as_ref());
+            if let Some(curve) = curve {
+                let first = path.remove(0);
+                let (a, b) = (pen.last, frame.map(first.2));
+                let scale = options.variation * jitter.shape;
+                trace_join(&mut pen, a, b, &curve.sample(scale, &mut join_noise), index);
+            } else if d > 1e-8 && v.0 > 0. {
                 let handle = length.min(if high { 0.065 } else { 0.13 }) / d;
                 let first = path.remove(0);
                 pen.trace(
