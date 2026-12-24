@@ -380,10 +380,13 @@ fn template(
     scale: f64,
     noise: &mut ExtraNoise,
 ) -> Option<letters::Glyph> {
-    let marks = glyph.marks.len();
-    if allograph.strokes.len() != 1 + glyph.extra.len() + marks {
+    let empty = glyph.path.is_empty();
+    let fits = !empty && allograph.strokes.len() == 1 + glyph.extra.len() + glyph.marks.len();
+    if !fits && !allograph.own_structure {
         return None;
     }
+    // In its own structure every stroke is drawn in order, none deferred.
+    let marks = if fits { glyph.marks.len() } else { 0 };
     let strokes: Vec<Vec<Point>> = allograph
         .strokes
         .iter()
@@ -429,7 +432,12 @@ fn template(
         start: strokes[0][0],
         path: curve(&strokes[0]),
         extra,
-        advance: glyph.advance.map(|_| right),
+        // Its own structure ends the run: lift, then leave a lift's gap.
+        advance: if fits {
+            glyph.advance.map(|_| right)
+        } else {
+            Some(right + LIFT_GAP / BODY)
+        },
         marks: mark_strokes,
     })
 }
@@ -841,7 +849,9 @@ pub(crate) fn plan_styled(
             prev = None;
             continue;
         }
-        if let Some((advance, strokes)) = crate::symbols::symbol(ch) {
+        // A writer's own form of a symbol replaces the engine's.
+        let own_symbol = profile.own(ch) && crate::symbols::symbol(ch).is_some();
+        if let Some((advance, strokes)) = crate::symbols::symbol(ch).filter(|_| !own_symbol) {
             let frame = Frame {
                 origin: cursor,
                 baseline,
@@ -889,20 +899,40 @@ pub(crate) fn plan_styled(
                     || s.no_join_after.contains(letters::base(ch))
             })
             || profile_lift;
-        let joined = prev.is_some() && !ch.is_uppercase();
+        let joined = prev.is_some() && !ch.is_uppercase() && !own_symbol;
         let high = prev.is_some_and(high_exit);
         let rhythm = noise() * 0.055 * jitter.rhythm;
-        let mut glyph = if plain {
+        let hand_glyph = if own_symbol {
+            None
+        } else if plain {
             letters::plain_capital(ch, terminal || detached_exit)
         } else {
             letters::glyph(forms, ch, joined, high, terminal, style.o_exit, rhythm)
-        }
-        .ok_or(LayoutError::UnsupportedCharacter(ch))?;
+        };
+        let from_hand = hand_glyph.is_some();
+        // A character the hand lacks can still be written in the writer's
+        // own form; it starts from an empty glyph.
+        let mut glyph = match hand_glyph {
+            Some(g) => g,
+            None if profile.own(ch) => letters::Glyph {
+                start: (0., 0.),
+                path: Vec::new(),
+                extra: Vec::new(),
+                advance: None,
+                marks: Vec::new(),
+            },
+            None => return Err(LayoutError::UnsupportedCharacter(ch)),
+        };
+        let mut replaced = false;
         if let Some(allograph) = profile.allograph(ch, options.variation, &mut letter_noise) {
             let scale = options.variation * jitter.shape;
             if let Some(t) = template(&glyph, allograph, scale, &mut letter_noise) {
                 glyph = t;
+                replaced = true;
             }
+        }
+        if !from_hand && !replaced {
+            return Err(LayoutError::UnsupportedCharacter(ch));
         }
         // A fresh lead-in needs its own space. Overlap the preceding
         // exit with the bowl only when the next stroke starts on the bowl.
