@@ -6,6 +6,7 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod√
 
 ### Added
 
+- **Letter templates in style profiles.** `StyleProfile::letters` holds allographs per character, each with a frequency and a shape model per stroke (mean and principal modes). Seeded allograph choice and mode sampling replace the hand's glyph when the stroke count fits it. Letters without a template, and every hand without a profile, are unchanged.
 - **Writer style profiles.** `StyleProfile` holds global style parameters measured from handwriting: size, ascender and descender stretch, letter spacing, baseline angle, separate variation scales, pauses, bend slowdown and a pressure curve along each stroke. `layout_french_styled` and `layout_school_styled` take a profile. The neutral profile leaves every hand unchanged, checked by golden fingerprints of all hands.
 
 - **Ruled √âcole variants.** Full and compact loops with ornate or block capitals, four font presets and explicit writer and mark timing controls for customized school hands. Connecting school capitals gain new loops and entry strokes.

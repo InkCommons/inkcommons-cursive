@@ -50,6 +50,7 @@ fn synthetic() -> StyleProfile {
             bow: 1.,
             rhythm: 0.5,
             word_spacing: 0.2,
+            shape: 1.,
         };
         g.pause = 1.5;
         g.bend_slowdown = 0.7;
@@ -212,6 +213,7 @@ fn each_jitter_channel_is_separate() {
             bow: 0.,
             rhythm: 0.,
             word_spacing: 0.,
+            shape: 0.,
         }
     });
     assert_eq!(draw("nnnn", 1, hand, &still), draw("nnnn", 2, hand, &still));
