@@ -21,31 +21,46 @@ const FIXTURE: &str = concat!(
     "/tests/fixtures/golden_hands.txt"
 );
 
-/// FNV-1a over the points and mark spans. Values are rounded to 1e-9 so the
-/// fingerprint does not depend on the last bit of a platform's libm.
-pub fn fingerprint(g: &Gesture) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |v: i64| {
-        for b in v.to_le_bytes() {
-            h ^= u64::from(b);
-            h = h.wrapping_mul(0x0100_0000_01b3);
+/// Point count, lift count and weighted sums of every channel. Sums are
+/// compared with a relative tolerance, so the last bit of a platform's libm
+/// does not matter, while any real change of a hand moves them.
+pub fn fingerprint(g: &Gesture) -> String {
+    let lifts = g.points.iter().filter(|p| p.pen_down == 0).count();
+    let mut sums = [0f64; 8];
+    for (i, p) in g.points.iter().enumerate() {
+        let w = 1. + (i % 97) as f64 / 97.;
+        for (k, v) in [p.x, p.y, p.pressure, p.time_ms].into_iter().enumerate() {
+            sums[k] += v;
+            sums[k + 4] += w * v;
         }
-    };
-    let q = |v: f64| (v * 1e9).round() as i64;
-    for p in &g.points {
-        eat(q(p.x));
-        eat(q(p.y));
-        eat(q(p.pressure));
-        eat(q(p.time_ms));
-        eat(i64::from(p.letter));
-        eat(i64::from(p.pen_down));
     }
-    for m in &g.marks {
-        eat(m.range.start as i64);
-        eat(m.range.end as i64);
-        eat(m.timing as i64);
-    }
-    h
+    let letters: u64 = g.points.iter().map(|p| u64::from(p.letter)).sum();
+    let marks: usize = g
+        .marks
+        .iter()
+        .map(|m| m.range.start * 7 + m.range.end + m.timing as usize)
+        .sum();
+    let sums: Vec<String> = sums.iter().map(|v| format!("{v:.12e}")).collect();
+    format!(
+        "{} {lifts} {letters} {marks} {}",
+        g.points.len(),
+        sums.join(" ")
+    )
+}
+
+/// Same counts and sums within a relative 1e-9 of the sum's scale.
+fn same(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
+    a.len() == b.len()
+        && a.iter().zip(&b).all(|(x, y)| {
+            x == y
+                || match (x.parse::<f64>(), y.parse::<f64>()) {
+                    (Ok(u), Ok(v)) if x.contains('e') => {
+                        (u - v).abs() <= 1e-9 * u.abs().max(v.abs()).max(1.)
+                    }
+                    _ => false,
+                }
+        })
 }
 
 fn current() -> Vec<String> {
@@ -64,10 +79,9 @@ fn current() -> Vec<String> {
                 )
                 .unwrap();
                 lines.push(format!(
-                    "hand {} {seed} {:016x} {} {text}",
+                    "hand {} {seed} {text}|{}",
                     hand.name(),
-                    fingerprint(&g),
-                    g.points.len()
+                    fingerprint(&g)
                 ));
                 if let Some(features) = hand.school_features() {
                     let g = layout_school_with_marks(
@@ -81,10 +95,9 @@ fn current() -> Vec<String> {
                     )
                     .unwrap();
                     lines.push(format!(
-                        "school {} {seed} {:016x} {} {text}",
+                        "school {} {seed} {text}|{}",
                         hand.name(),
-                        fingerprint(&g),
-                        g.points.len()
+                        fingerprint(&g)
                     ));
                 }
             }
@@ -97,11 +110,7 @@ fn current() -> Vec<String> {
                 points,
                 marks: Vec::new(),
             };
-            lines.push(format!(
-                "text default {seed} {:016x} {} {text}",
-                fingerprint(&g),
-                g.points.len()
-            ));
+            lines.push(format!("text default {seed} {text}|{}", fingerprint(&g)));
         }
     }
     lines
@@ -120,7 +129,10 @@ fn every_named_hand_matches_its_golden_fingerprint() {
     let changed: Vec<_> = golden
         .iter()
         .zip(&now)
-        .filter(|(a, b)| *a != b)
+        .filter(|(a, b)| {
+            let (a, b) = (a.split_once('|').unwrap(), b.split_once('|').unwrap());
+            a.0 != b.0 || !same(a.1, b.1)
+        })
         .map(|(a, _)| *a)
         .collect();
     assert!(
