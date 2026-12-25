@@ -914,6 +914,9 @@ pub(crate) fn plan_styled(
     let mut previous_ink: Option<(Vec<Point>, bool)> = None;
     // Rightmost ink of a capital that ended with a lift, before the next letter.
     let mut capital_edge: Option<f64> = None;
+    // After a space: how far the previous word's ink reaches right of its
+    // end, to add before the next word (#56).
+    let mut word_start: Option<f64> = None;
     // Pen position at the start of each character, then after the last one.
     let mut starts = vec![0.; text.chars().count() + 1];
     let high_exit = |ch| high_join(school, ch);
@@ -951,6 +954,17 @@ pub(crate) fn plan_styled(
                 || !style.ornate_capitals.applies(context));
         context = context.after(ch);
         if matches!(ch, ' ' | '\u{a0}' | '\u{202f}' | '\u{2009}') {
+            // Ink of the word, its marks included, past the cursor.
+            let ink = pen
+                .points
+                .iter()
+                .filter(|p| p.pen_down != 0)
+                .map(|p| sheared((p.x, p.y)));
+            let marks = pending
+                .iter()
+                .flat_map(|m: &Mark| [sheared(m.start), sheared(m.end)]);
+            let end = sheared((cursor, 0.));
+            let right_overhang = (ink.chain(marks).fold(end, f64::max) - end) / options.width;
             let narrow = matches!(ch, '\u{202f}' | '\u{2009}');
             let mut space = options.word_spacing * if narrow { 0.5 } else { 1. };
             if jitter.word_spacing > 0. {
@@ -960,11 +974,13 @@ pub(crate) fn plan_styled(
             baseline = 0.;
             prev = None;
             previous_ink = None;
+            word_start = Some(word_start.unwrap_or(right_overhang));
             continue;
         }
         // A writer's own form of a symbol replaces the engine's.
         let own_symbol = profile.own(ch) && crate::symbols::symbol(ch).is_some();
         if let Some((advance, strokes)) = crate::symbols::symbol(ch).filter(|_| !own_symbol) {
+            word_start = None;
             let frame = Frame {
                 origin: cursor,
                 baseline,
@@ -1113,6 +1129,14 @@ pub(crate) fn plan_styled(
         if let Some(edge) = after_capital.filter(|_| ch.is_lowercase() && !joined) {
             let gap = (frame.left(&glyph, sheared) - edge) / options.width;
             frame.origin += (LIFT_GAP - gap).min(0.);
+        }
+        // The first letter of a word can reach left of its start: the loop
+        // of a j, g or p, the lead-in of an f. The space between words counts
+        // from its leftmost ink, so the words never close up (#56).
+        if let Some(right) = word_start.take() {
+            let start = sheared(frame.map((0., 0.)));
+            let left = frame.left(&glyph, sheared);
+            frame.origin += right + ((start - left) / options.width).max(0.);
         }
         // A writer's letter keeps clear of its neighbour's ink: at every
         // height, its leftmost ink stays right of the previous letter's
