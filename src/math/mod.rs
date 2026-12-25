@@ -1227,7 +1227,8 @@ impl Layout<'_> {
                         unreachable!("only symbols are delimiters")
                     };
                     let label = self.label(*index);
-                    let base = Ink::new(*index, delimiter(&label, top, bottom, scale));
+                    let pen = &self.options.pen;
+                    let base = Ink::new(*index, delimiter(&label, top, bottom, scale, pen));
                     self.scripts(base, *index, sub.as_deref(), sup.as_deref(), scale)?
                 }
             };
@@ -1915,7 +1916,13 @@ fn capital_height(strokes: &mut [Vec<(f64, f64)>], height: f64) {
 }
 
 /// A delimiter stretched from `top` to `bottom`.
-fn delimiter(label: &str, top: f64, bottom: f64, scale: f64) -> Vec<Vec<(f64, f64)>> {
+fn delimiter(
+    label: &str,
+    top: f64,
+    bottom: f64,
+    scale: f64,
+    pen: &CursiveOptions,
+) -> Vec<Vec<(f64, f64)>> {
     let height = bottom - top;
     let w = (0.25 * H * scale + 0.08 * height).min(0.6 * H * scale + 0.04 * height);
     let mid = (top + bottom) / 2.;
@@ -1935,22 +1942,30 @@ fn delimiter(label: &str, top: f64, bottom: f64, scale: f64) -> Vec<Vec<(f64, f6
         "[" => stroke = line(&[(w, top), (0., top), (0., bottom), (w, bottom)]),
         "]" => stroke = line(&[(0., top), (w, top), (w, bottom), (0., bottom)]),
         "\\{" | "\\}" => {
+            // A little wider than a parenthesis, so that a tall brace keeps
+            // its shoulders clear of the cusp.
+            let w = w + 0.04 * height;
             let flip = |x: f64| if label == "\\{" { x } else { w - x };
-            stroke.push((flip(w), top));
+            // A brace over several rows stands upright and keeps its width
+            // in every hand: undo the pen's shear (`x * width - y * slant`)
+            // about the cusp, so that both arms mirror each other.
+            let upright = |(x, y): (f64, f64)| ((x + (y - mid) * pen.slant) / pen.width, y);
+            let mut arms = vec![(flip(w), top)];
             curve(
                 (flip(w), top),
                 (flip(0.2 * w), top),
                 (flip(0.6 * w), mid),
                 (flip(0.), mid),
-                &mut stroke,
+                &mut arms,
             );
             curve(
                 (flip(0.), mid),
                 (flip(0.6 * w), mid),
                 (flip(0.2 * w), bottom),
                 (flip(w), bottom),
-                &mut stroke,
+                &mut arms,
             );
+            stroke = arms.into_iter().map(upright).collect();
         }
         // ‖: two bars, each top to bottom.
         "\\lVert" | "\\rVert" => {

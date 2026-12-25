@@ -25,6 +25,8 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod�
 
 ### Fixed
 
+- **Braces over several rows.** A stretched `\{` or `\}` now stands upright in every hand: it undoes the pen's slant and width about its cusp, so both arms mirror each other and the cusp points straight left (or right) at mid height. It is also slightly wider (by 4 % of its height), so a brace over two or three rows keeps a width of about 0.13 to 0.16 of its height in all ten hands, instead of up to 0.51 in the most slanted hands. Other delimiters and glyphs are unchanged.
+
 - **École ornate capitals.** Revised A–Z with individual exits, a two-stroke P, distinct B and R bowls and a common oval for O and Q. The ruled and compact variants share the paths. Plain capitals and protected tokens retain their forms.
 
 - **École starts.** Isolated and word-initial m, n, p, v, w and z rise from half the lowercase body height. Joined letters keep the incoming stroke. The new `LeadIn::Ecole` default preserves `LeadIn::Baseline` as an explicit choice. Rust clients that match every variant need to handle the new one.
