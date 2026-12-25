@@ -6,6 +6,7 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod√
 
 ### Changed
 
+- **Strokes of profile letters in the writer's own structure.** Later strokes (a returned stem, a dot, an accent) keep their place on the first stroke instead of moving by their own mode draw, so a d's stem stays on its bowl. Short later strokes above the body are marks, scheduled like the hand's (with the letter, at the next lift or after the word). The next letter joins on from the last body stroke when it ends low on the letter's right heading right, like a d's stem drawn after its bowl; other multi-stroke letters still lift. Hands without a profile are unchanged.
 - **Placement of profile letters.** A letter template is placed by its ink: the next letter starts after its rightmost ink, even when the writer's stroke ends on its left (an s, a d), and next to a template, letters keep clear of their neighbour's ink at every height, except around the join. A one-stroke allograph in its own structure now joins the next letter instead of always lifting. Templates keep the writer's width under the pen's `width`. Hands without a profile are unchanged.
 
 ### Added
