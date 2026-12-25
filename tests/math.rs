@@ -405,6 +405,96 @@ fn descending_nine_is_a_seeded_variant_after_the_cursive_one() {
     assert_eq!(formula_truth("9"), "9");
 }
 
+#[test]
+fn descending_z_with_an_open_hook_is_a_seeded_variant_after_the_cursive_one() {
+    // 1 z + z: the two zs share their form; the 1 gives the digit height.
+    let formula = row("1 z + z");
+    let h = FORMULA_X_HEIGHT;
+    let default = FormulaOptions {
+        ductus: Ductus::Default,
+        ..Default::default()
+    };
+    for seed in 0..16 {
+        let gesture = layout_formula(&formula, seed, &default).unwrap();
+        assert_eq!(gesture.symbols[1].variant, 0);
+    }
+    let mut seen = [false; 3];
+    for hand in FrenchHand::ALL {
+        for seed in 0..48 {
+            let options = FormulaOptions {
+                hand,
+                ..Default::default()
+            };
+            let gesture = layout_formula(&formula, seed, &options).unwrap();
+            let variant = gesture.symbols[1].variant;
+            assert!(variant < 3);
+            assert_eq!(gesture.symbols[3].variant, variant, "seed {seed}");
+            assert_eq!(gesture.symbols[1].label, "z");
+            seen[variant as usize] = true;
+            if variant == 0 {
+                continue;
+            }
+            let points: Vec<(f64, f64)> = gesture
+                .points
+                .iter()
+                .filter(|p| p.letter == 1)
+                .map(|p| (p.x, p.y))
+                .collect();
+            let (x0, x1, top, bottom) = bounds(&gesture, 1);
+            // About an x-height above the baseline, with a lower bowl about
+            // as deep as a descender below it.
+            assert!((top + h).abs() < 0.25 * h, "{hand:?} seed {seed}: {top}");
+            assert!(
+                bottom > 1.2 * h && bottom < 2.2 * h,
+                "{hand:?} seed {seed}: {bottom}"
+            );
+            // Written from near the baseline on the left; the hook ends
+            // below the baseline, inside the lower bowl.
+            let ((sx, sy), (ex, ey)) = ends(&gesture, 1);
+            assert!(
+                sx < (x0 + x1) / 2. && sy > -0.4 * h && sy < 0.1 * h,
+                "{hand:?} seed {seed}"
+            );
+            assert!(ey > 0.5 * h && ex > x0 && ex < x1, "{hand:?} seed {seed}");
+            // One stroke.
+            let strokes = gesture
+                .points
+                .iter()
+                .filter(|p| p.letter == 1 && p.pen_down == 0)
+                .count();
+            assert_eq!(strokes, 1, "{hand:?} seed {seed}");
+            // Variant 1 has a small eyelet at the top, variant 2 none; the
+            // open hook never crosses the stroke.
+            let crossings = crossing_heights(&points);
+            if variant == 1 {
+                assert_eq!(crossings.len(), 1, "{hand:?} seed {seed}");
+                assert!(crossings[0] < -0.6 * h, "{hand:?} seed {seed}");
+            } else {
+                assert!(crossings.is_empty(), "{hand:?} seed {seed}");
+            }
+        }
+    }
+    assert!(seen.iter().all(|s| *s));
+    assert_eq!(formula_truth("z"), "z");
+}
+
+/// Heights of the crossings between non-adjacent segments of a pen path.
+fn crossing_heights(path: &[(f64, f64)]) -> Vec<f64> {
+    let side = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    let mut out = Vec::new();
+    for i in 0..path.len().saturating_sub(1) {
+        for j in i + 2..path.len().saturating_sub(1) {
+            let (a, b, c, d) = (path[i], path[i + 1], path[j], path[j + 1]);
+            if side(a, b, c) * side(a, b, d) < 0. && side(c, d, a) * side(c, d, b) < 0. {
+                out.push(a.1);
+            }
+        }
+    }
+    out
+}
+
 /// First and last pen samples of symbol `symbol`: for an integral sign,
 /// its top hook end and its foot end.
 fn ends(gesture: &FormulaGesture, symbol: u32) -> ((f64, f64), (f64, f64)) {
