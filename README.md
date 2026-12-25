@@ -206,7 +206,7 @@ The table lists defaults for the connected hand. All numeric values must be fini
 | `slant` | 0.18 | −0.5–0.5 | Rightward shear for positive values. Set to 0 for an upright base model |
 | `variation` | 1 | 0–2 | Seeded variation of proportions, bridges, slant, baseline and curvature |
 | `speed` | 1 | 0.1–5 | Playback speed including lifts |
-| `word_spacing` | 0.48 | 0.1–2 | Space advance before horizontal scaling |
+| `word_spacing` | 0.48 | 0.1–2 | Space advance before horizontal scaling, counted between the ink of two words: ink that reaches past the end of a word or left of the start of the next one (an exit curl, the loop of a j, g or p) widens the advance by that much |
 | `pressure_min`, `pressure_max` | 0.18, 0.92 | 0–1 | Bounds on simulated pressure, minimum ≤ maximum |
 
 The default slant was previously 0. Use the same seed and model revision for repeatable output. Variation 0 removes the seed dependence. Use matching CLI flags such as `--word-spacing` and `--pressure-min`.
