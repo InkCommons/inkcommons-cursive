@@ -1686,6 +1686,88 @@ fn column_vectors_stack_their_rows_inside_stretched_parentheses() {
     }
 }
 
+/// The x of a stroke where it crosses height `y`, between two samples.
+fn x_at(arm: &[(f64, f64)], y: f64) -> f64 {
+    arm.windows(2)
+        .find(|w| (w[0].1 - y) * (w[1].1 - y) <= 0. && w[0].1 != w[1].1)
+        .map(|w| w[0].0 + (y - w[0].1) / (w[1].1 - w[0].1) * (w[1].0 - w[0].0))
+        .expect("the arm crosses this height")
+}
+
+#[test]
+fn a_system_brace_stays_narrow_upright_and_symmetric_in_every_hand() {
+    let systems = [
+        "\\{ \\begin{matrix} x+y=1 \\\\ x-y=2 \\end{matrix} \\}",
+        "\\{ \\begin{matrix} x+y=1 \\\\ x-y=2 \\\\ 2x+y=3 \\end{matrix} \\}",
+    ];
+    for hand in FrenchHand::ALL {
+        let options = FormulaOptions {
+            pen: hand.pen(),
+            hand,
+            ..Default::default()
+        };
+        for latex in systems {
+            for seed in 0..4 {
+                let gesture = layout_formula_latex(latex, seed, &options).unwrap();
+                let last = gesture.symbols.len() as u32 - 1;
+                for (symbol, sign) in [(0, 1.), (last, -1.)] {
+                    let case = format!("{} {latex} seed {seed} symbol {symbol}", hand.name());
+                    // The closing brace mirrored: both open to the right.
+                    let stroke: Vec<(f64, f64)> = gesture
+                        .points
+                        .iter()
+                        .filter(|p| p.letter == symbol)
+                        .map(|p| (sign * p.x, p.y))
+                        .collect();
+                    assert_eq!(
+                        gesture
+                            .points
+                            .iter()
+                            .filter(|p| p.letter == symbol && p.pen_down == 0)
+                            .count(),
+                        1,
+                        "{case}"
+                    );
+                    let (left, right, top, bottom) = stroke.iter().fold(
+                        (f64::MAX, f64::MIN, f64::MAX, f64::MIN),
+                        |(l, r, t, b), &(x, y)| (l.min(x), r.max(x), t.min(y), b.max(y)),
+                    );
+                    let (w, h) = (right - left, bottom - top);
+                    let norm = |&(x, y): &(f64, f64)| ((x - left) / w, (y - top) / h);
+                    // A narrow body.
+                    assert!((0.1..=0.2).contains(&(w / h)), "{case}: {}", w / h);
+                    // Both ends on the right, at the top and the bottom.
+                    for end in [stroke[0], stroke[stroke.len() - 1]] {
+                        assert!(norm(&end).0 > 0.9, "{case}");
+                    }
+                    assert!(norm(&stroke[0]).1 < 0.02 && norm(&stroke[stroke.len() - 1]).1 > 0.98);
+                    // A sharp cusp pointing left at mid height: the stroke
+                    // reaches the left edge only there.
+                    let (at, tip) = stroke
+                        .iter()
+                        .enumerate()
+                        .min_by(|a, b| a.1 .0.total_cmp(&b.1 .0))
+                        .unwrap();
+                    assert!((norm(tip).1 - 0.5).abs() < 0.03, "{case}");
+                    for p in &stroke {
+                        let (x, y) = norm(p);
+                        assert!((0.4..=0.6).contains(&y) || x >= 0.25, "{case}: {x} {y}");
+                    }
+                    // Upper and lower arms mirror each other about the cusp,
+                    // with no lean of the whole brace.
+                    let (upper, lower) = stroke.split_at(at + 1);
+                    let middle = tip.1;
+                    for f in [0.02, 0.1, 0.2, 0.3, 0.4, 0.45] {
+                        let up = x_at(upper, middle - f * (middle - top));
+                        let down = x_at(lower, middle + f * (bottom - middle));
+                        assert!((up - down).abs() < 0.03 * w, "{case} at {f}: {up} {down}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn matrices_read_and_write_back() {
     for (source, canonical) in [
