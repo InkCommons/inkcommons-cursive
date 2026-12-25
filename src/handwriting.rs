@@ -207,13 +207,26 @@ impl Frame {
     /// Leftmost sampled ink of a glyph, including its marks, after the
     /// final pen shear `x * width - y * slant`.
     fn left(&self, glyph: &letters::Glyph, sheared: impl Fn(Point) -> f64) -> f64 {
-        let mut left = f64::INFINITY;
-        let mut sample = |p: Point| left = left.min(sheared(self.map(p)));
+        let marks = glyph
+            .marks
+            .iter()
+            .flat_map(|&(a, b)| [self.map(a), self.map(b)]);
+        self.samples(glyph)
+            .into_iter()
+            .chain(marks)
+            .map(sheared)
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Sampled points of a glyph's strokes in world coordinates, before the
+    /// final pen shear, marks left out.
+    fn samples(&self, glyph: &letters::Glyph) -> Vec<Point> {
+        let mut out = Vec::new();
         let strokes = std::iter::once((glyph.start, glyph.path.as_slice()))
             .chain(glyph.extra.iter().map(|(s, p)| (*s, p.as_slice())));
         for (start, path) in strokes {
             let mut a = start;
-            sample(a);
+            out.push(self.map(a));
             for &Cubic(b, c, d) in path {
                 for step in 1..=16 {
                     let t = f64::from(step) / 16.;
@@ -224,16 +237,12 @@ impl Frame {
                             + 3. * u * t * t * i(c)
                             + t * t * t * i(d)
                     };
-                    sample((at(|p| p.0), at(|p| p.1)));
+                    out.push(self.map((at(|p| p.0), at(|p| p.1))));
                 }
                 a = d;
             }
         }
-        for &(a, b) in &glyph.marks {
-            sample(a);
-            sample(b);
-        }
-        left
+        out
     }
 
     // Smooth displacement in local coordinates keeps retraced points aligned.
@@ -374,10 +383,14 @@ fn trace_join(pen: &mut Pen, a: Point, b: Point, curve: &[Point], letter: u32) {
 
 /// A profile's letter template in place of the hand's glyph, when its
 /// strokes match the glyph's main stroke, extra strokes and marks.
+/// `width` is the pen's width factor, applied to all ink at the end: the
+/// template's x is divided by it, so the writer's letters keep their own
+/// width while the hand's letters are fitted around them.
 fn template(
     glyph: &letters::Glyph,
     allograph: &Allograph,
     scale: f64,
+    width: f64,
     noise: &mut ExtraNoise,
 ) -> Option<letters::Glyph> {
     let empty = glyph.path.is_empty();
@@ -390,7 +403,12 @@ fn template(
     let strokes: Vec<Vec<Point>> = allograph
         .strokes
         .iter()
-        .map(|s| s.sample(scale, noise))
+        .map(|s| {
+            s.sample(scale, noise)
+                .into_iter()
+                .map(|(x, y)| (x / width, y))
+                .collect()
+        })
         .collect();
     let length = |s: &[Point]| s.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
     let mut rest: Vec<usize> = (1..strokes.len()).collect();
@@ -432,14 +450,42 @@ fn template(
         start: strokes[0][0],
         path: curve(&strokes[0]),
         extra,
-        // Its own structure ends the run: lift, then leave a lift's gap.
+        // One stroke in its own structure joins like any letter. Several
+        // strokes end the run: lift, then leave a lift's gap.
         advance: if fits {
             glyph.advance.map(|_| right)
+        } else if strokes.len() == 1 {
+            None
         } else {
             Some(right + LIFT_GAP / BODY)
         },
         marks: mark_strokes,
     })
+}
+
+/// Gap kept between a writer's letter and its neighbour, in body heights.
+const CLEARANCE: f64 = 0.04;
+/// Height of the bands compared for clearance, in body heights.
+const CLEARANCE_BAND: f64 = 0.25;
+/// Radius around a join where neighbouring letters may touch, in body heights.
+const JOIN_ZONE: f64 = 0.3;
+
+/// How far to move a letter right so that, band by band, its ink starts
+/// [CLEARANCE] after the previous letter's ink, except near the join (the
+/// previous exit `exit` and, when joined, the letter's start `start`).
+fn clearance(previous: &[Point], exit: Point, letter: &[Point], start: Point, joined: bool) -> f64 {
+    let band = |y: f64| (y / (BODY * CLEARANCE_BAND)).floor() as i64;
+    let near = |p: Point, q: Point| distance(p, q) < JOIN_ZONE * BODY;
+    let mut right: std::collections::BTreeMap<i64, f64> = std::collections::BTreeMap::new();
+    for &p in previous.iter().filter(|&&p| !near(p, exit)) {
+        let r = right.entry(band(p.1)).or_insert(f64::NEG_INFINITY);
+        *r = r.max(p.0);
+    }
+    letter
+        .iter()
+        .filter(|&&p| !(joined && near(p, start)) && !near(p, exit))
+        .filter_map(|p| right.get(&band(p.1)).map(|r| r + CLEARANCE * BODY - p.0))
+        .fold(0., f64::max)
 }
 
 fn distance(a: Point, b: Point) -> f64 {
@@ -800,6 +846,8 @@ pub(crate) fn plan_styled(
     let mut marks = Vec::new();
     let (mut cursor, mut baseline, mut lean) = (0., 0., 0.);
     let mut prev = None;
+    // Ink of the previous letter, and whether it was a profile template.
+    let mut previous_ink: Option<(Vec<Point>, bool)> = None;
     // Rightmost ink of a capital that ended with a lift, before the next letter.
     let mut capital_edge: Option<f64> = None;
     // Pen position at the start of each character, then after the last one.
@@ -847,6 +895,7 @@ pub(crate) fn plan_styled(
             cursor += space;
             baseline = 0.;
             prev = None;
+            previous_ink = None;
             continue;
         }
         // A writer's own form of a symbol replaces the engine's.
@@ -873,6 +922,7 @@ pub(crate) fn plan_styled(
             }
             cursor += BODY * (advance + 0.12);
             prev = None;
+            previous_ink = None;
             continue;
         }
         // The micro sign is lowercase in Unicode but starts a detached unit.
@@ -926,7 +976,7 @@ pub(crate) fn plan_styled(
         let mut replaced = false;
         if let Some(allograph) = profile.allograph(ch, options.variation, &mut letter_noise) {
             let scale = options.variation * jitter.shape;
-            if let Some(t) = template(&glyph, allograph, scale, &mut letter_noise) {
+            if let Some(t) = template(&glyph, allograph, scale, options.width, &mut letter_noise) {
                 glyph = t;
                 replaced = true;
             }
@@ -1000,7 +1050,20 @@ pub(crate) fn plan_styled(
             let gap = (frame.left(&glyph, sheared) - edge) / options.width;
             frame.origin += (LIFT_GAP - gap).min(0.);
         }
+        // A writer's letter keeps clear of its neighbour's ink: at every
+        // height, its leftmost ink stays right of the previous letter's
+        // rightmost ink, around the join where the two meet by design.
+        if let Some((ink, _)) = previous_ink.as_ref().filter(|(_, t)| *t || replaced) {
+            frame.origin += clearance(
+                ink,
+                pen.last,
+                &frame.samples(&glyph),
+                frame.map(glyph.start),
+                joined,
+            );
+        }
         let index = index as u32;
+        let drawn_from = pen.points.len();
         if !joined {
             pen.push(frame.map(glyph.start), index, false);
         }
@@ -1041,6 +1104,18 @@ pub(crate) fn plan_styled(
             }
         }
         cursor = pen.last.0;
+        let ink: Vec<Point> = pen.points[drawn_from..]
+            .iter()
+            .filter(|p| p.letter == index && p.pen_down != 0)
+            .map(|p| (p.x, p.y))
+            .collect();
+        if replaced {
+            // A writer's letter may end left of its own ink (an s, a d):
+            // the next letter starts after it.
+            let right = ink.iter().map(|p| p.0).fold(cursor, f64::max);
+            cursor = cursor.max(right - CLEARANCE * BODY);
+        }
+        previous_ink = Some((ink, replaced));
         if ch == 's' && terminal && forms.hand == FrenchHand::Connected {
             cursor = frame.map((0.94, 0.)).0;
         }
