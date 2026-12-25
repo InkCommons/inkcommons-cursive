@@ -342,6 +342,15 @@ pub(super) fn after_cursive(label: &str) -> &'static [Path] {
         // baseline, about as deep as the tail of g or y, ending in a small
         // curl to the left.
         "9" => &["11 -6.5 c 10.4 -11.2 0.9 -11.5 0.4 -4.5 c -0.1 1.2 8.9 1 11.1 -4.5 c 10.7 3 9.7 14 7.9 21.5 c 7 26.3 2.4 26.6 1.3 22.8"],
+        // The descending z of French handwriting, as a writer may draw it in
+        // a formula: a lead-in from near the baseline to the top, an optional
+        // small eyelet there, the upper bowl down to a waist on the baseline,
+        // then a lower bowl about as deep as the tail of g or y, left open
+        // in a hook that turns back up below the baseline.
+        "z" => &[
+            "0.5 8 c 1.5 4 3.5 0.6 5.4 0.3 c 6.6 0.1 6.4 1.9 5.1 1.8 c 4.2 1.7 4.6 0.4 6.2 0.5 c 9 0.8 9.5 4 6.5 7 c 5.5 8 4.5 9 3.5 10 c 6.5 9.5 9.8 12 9.3 17 c 8.8 23 5.5 27 3 26 c 1.2 25.2 1.5 22.5 4 22",
+            "0.5 8 c 1.5 4 3.5 0.6 5.4 0.3 c 9 0.3 9.5 4 6.5 7 c 5.5 8 4.5 9 3.5 10 c 6.5 9.5 9.8 12 9.3 17 c 8.8 23 5.5 27 3 26 c 1.2 25.2 1.5 22.5 4 22",
+        ],
         _ => &[],
     }
 }
