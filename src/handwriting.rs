@@ -398,26 +398,60 @@ fn template(
     if !fits && !allograph.own_structure {
         return None;
     }
-    // In its own structure every stroke is drawn in order, none deferred.
-    let marks = if fits { glyph.marks.len() } else { 0 };
-    let strokes: Vec<Vec<Point>> = allograph
+    let mut strokes: Vec<Vec<Point>> = allograph
         .strokes
         .iter()
-        .map(|s| {
-            s.sample(scale, noise)
-                .into_iter()
-                .map(|(x, y)| (x / width, y))
-                .collect()
-        })
+        .map(|s| s.sample(scale, noise))
         .collect();
+    // The later strokes (a returned stem, a dot, an accent) keep their place
+    // on the first: each keeps its own change of shape, but moves with the
+    // first stroke's point nearest to its mean start, not by its own draw.
+    if let Some((first, rest)) = strokes.split_first_mut() {
+        let first_mean = &allograph.strokes[0].mean;
+        let centre = |p: &[Point]| {
+            let n = p.len().max(1) as f64;
+            let (x, y) = p.iter().fold((0., 0.), |a, q| (a.0 + q.0, a.1 + q.1));
+            (x / n, y / n)
+        };
+        for (s, model) in rest.iter_mut().zip(&allograph.strokes[1..]) {
+            let (own, mean) = (centre(s), centre(&model.mean));
+            let k = (0..first_mean.len())
+                .min_by(|&a, &b| {
+                    distance(first_mean[a], model.mean[0])
+                        .total_cmp(&distance(first_mean[b], model.mean[0]))
+                })
+                .unwrap_or(0);
+            let carry = (first[k].0 - first_mean[k].0, first[k].1 - first_mean[k].1);
+            let shift = (carry.0 - (own.0 - mean.0), carry.1 - (own.1 - mean.1));
+            for p in s.iter_mut() {
+                p.0 += shift.0;
+                p.1 += shift.1;
+            }
+        }
+    }
+    for p in strokes.iter_mut().flatten() {
+        p.0 /= width;
+    }
     let length = |s: &[Point]| s.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
-    let mut rest: Vec<usize> = (1..strokes.len()).collect();
-    rest.sort_by(|&a, &b| {
-        length(&strokes[a])
-            .total_cmp(&length(&strokes[b]))
-            .then(a.cmp(&b))
-    });
-    let is_mark: Vec<usize> = rest.into_iter().take(marks).collect();
+    // Marks: the glyph's count of shortest later strokes when the template
+    // fits it; in the writer's own structure, the short later strokes
+    // above the body (dots, accents, bars), deferred like the hand's marks.
+    let is_mark: Vec<usize> = if fits {
+        let mut rest: Vec<usize> = (1..strokes.len()).collect();
+        rest.sort_by(|&a, &b| {
+            length(&strokes[a])
+                .total_cmp(&length(&strokes[b]))
+                .then(a.cmp(&b))
+        });
+        rest.into_iter().take(glyph.marks.len()).collect()
+    } else {
+        (1..strokes.len())
+            .filter(|&i| {
+                let low = strokes[i].iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+                length(&strokes[i]) < OWN_MARK_LENGTH && low >= OWN_MARK_FLOOR
+            })
+            .collect()
+    };
     // Catmull-Rom spline through the points, as cubic Bézier segments.
     let curve = |p: &[Point]| -> Vec<Cubic> {
         let n = p.len();
@@ -446,15 +480,35 @@ fn template(
         }
     }
     let right = strokes.iter().flatten().map(|p| p.0).fold(0., f64::max);
+    // In its own structure, the letter joins on from the end of its last
+    // body stroke when that stroke ends low on its right, like an exit (the
+    // stem of a d drawn after its bowl, heading right). Otherwise the pen lifts after the
+    // letter and leaves a lift's gap.
+    let body: Vec<&Vec<Point>> = strokes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !is_mark.contains(i))
+        .map(|(_, s)| s)
+        .collect();
+    let body_right = body
+        .iter()
+        .copied()
+        .flatten()
+        .map(|p| p.0)
+        .fold(0., f64::max);
+    let exits = body.last().is_some_and(|s| {
+        let (x, y) = s[s.len() - 1];
+        let (u, v) = s[s.len().saturating_sub(2)];
+        // Low, on the right, and heading right rather than down.
+        y < OWN_EXIT_HEIGHT && x >= body_right - OWN_EXIT_REACH && x - u > 0.5 * (y - v).abs()
+    });
     Some(letters::Glyph {
         start: strokes[0][0],
         path: curve(&strokes[0]),
         extra,
-        // One stroke in its own structure joins like any letter. Several
-        // strokes end the run: lift, then leave a lift's gap.
         advance: if fits {
             glyph.advance.map(|_| right)
-        } else if strokes.len() == 1 {
+        } else if body.len() == 1 || exits {
             None
         } else {
             Some(right + LIFT_GAP / BODY)
@@ -462,6 +516,16 @@ fn template(
         marks: mark_strokes,
     })
 }
+
+/// A later stroke of a writer's own letter structure shorter than this,
+/// in body heights, and wholly above [`OWN_MARK_FLOOR`], is a mark.
+const OWN_MARK_LENGTH: f64 = 1.2;
+/// Lowest point of a mark of a writer's own letter structure, in body heights.
+const OWN_MARK_FLOOR: f64 = 1.1;
+/// A last body stroke ending below this height, in body heights, ...
+const OWN_EXIT_HEIGHT: f64 = 0.6;
+/// ... and at most this far left of the letter's right edge, is an exit.
+const OWN_EXIT_REACH: f64 = 0.35;
 
 /// Gap kept between a writer's letter and its neighbour, in body heights.
 const CLEARANCE: f64 = 0.04;

@@ -160,8 +160,11 @@ pub struct Allograph {
     pub strokes: Vec<ShapeModel>,
     /// Draw these strokes even when their structure differs from the hand's
     /// glyph, and for characters the hand lacks: the first stroke takes the
-    /// incoming join, the others follow in order after a lift each, and the
-    /// pen lifts after the letter. Marks are then not deferred.
+    /// incoming join, the others follow in order after a lift each, keeping
+    /// their place on the first. Short later strokes above the body (dots,
+    /// accents, bars) are marks, deferred like the hand's. The next letter
+    /// joins on from the last body stroke when it ends low on the right, like
+    /// an exit; otherwise the pen lifts after the letter.
     pub own_structure: bool,
 }
 
