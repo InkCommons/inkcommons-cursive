@@ -4,6 +4,10 @@ Notable changes to the generated pen paths. Page numbers refer to DGESCO, [*Mod√
 
 ## Unreleased
 
+### Changed
+
+- **Placement of profile letters.** A letter template is placed by its ink: the next letter starts after its rightmost ink, even when the writer's stroke ends on its left (an s, a d), and next to a template, letters keep clear of their neighbour's ink at every height, except around the join. A one-stroke allograph in its own structure now joins the next letter instead of always lifting. Templates keep the writer's width under the pen's `width`. Hands without a profile are unchanged.
+
 ### Added
 
 - **Writers' own letter structures.** An allograph with `own_structure` is drawn in the writer's strokes and stroke order even when they differ from the hand's glyph (a print capital in a cursive hand, for example), and also replaces symbols and writes characters the hand lacks. Allographs without it, and every hand without a profile, are unchanged.
