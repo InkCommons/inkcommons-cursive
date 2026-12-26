@@ -478,6 +478,100 @@ fn descending_z_with_an_open_hook_is_a_seeded_variant_after_the_cursive_one() {
     assert_eq!(formula_truth("z"), "z");
 }
 
+#[test]
+fn joined_bar_t_is_drawn_only_with_its_option() {
+    // x t + t: both ts share their form.
+    let formula = row("x t + t");
+    let h = FORMULA_X_HEIGHT;
+    let mut seen = [0usize; 3];
+    for hand in FrenchHand::ALL {
+        for seed in 0..32 {
+            let plain = FormulaOptions {
+                hand,
+                ..Default::default()
+            };
+            let joined = FormulaOptions {
+                joined_t: 1.,
+                ..plain
+            };
+            let before = layout_formula(&formula, seed, &plain).unwrap();
+            assert_eq!(before.symbols[1].variant, 0);
+            let after = layout_formula(&formula, seed, &joined).unwrap();
+            let variant = after.symbols[1].variant;
+            assert!(variant == 1 || variant == 2, "{hand:?} seed {seed}");
+            assert_eq!(after.symbols[3].variant, variant);
+            assert_eq!(after.symbols[1].label, "t");
+            seen[variant as usize] += 1;
+            // The other symbols are drawn as without the option.
+            let ink = |g: &FormulaGesture, s: u32| -> Vec<(u64, u64)> {
+                g.points
+                    .iter()
+                    .filter(|p| p.letter == s)
+                    .map(|p| (p.x.to_bits(), p.y.to_bits()))
+                    .collect()
+            };
+            assert_eq!(ink(&after, 0), ink(&before, 0), "{hand:?} seed {seed}");
+            // One stroke, as tall as the cursive t, standing on the baseline.
+            let lifts = after
+                .points
+                .iter()
+                .filter(|p| p.letter == 1 && p.pen_down == 0)
+                .count();
+            assert_eq!(lifts, 1, "{hand:?} seed {seed}");
+            let cursive_lifts = before
+                .points
+                .iter()
+                .filter(|p| p.letter == 1 && p.pen_down == 0)
+                .count();
+            assert_eq!(cursive_lifts, 2, "{hand:?} seed {seed}: a separate bar");
+            let (_, _, top, bottom) = bounds(&after, 1);
+            assert!(
+                top < -1.5 * h && top > -2.1 * h,
+                "{hand:?} seed {seed}: {top}"
+            );
+            assert!(bottom.abs() < 0.2 * h, "{hand:?} seed {seed}: {bottom}");
+        }
+    }
+    assert!(seen[1] > 0 && seen[2] > 0, "{seen:?}");
+    // A share draws the joined form for about that share of seeds, the
+    // same seeds at every share above their draw.
+    let half = FormulaOptions {
+        joined_t: 0.5,
+        ..Default::default()
+    };
+    let joined = (0..200)
+        .filter(|&seed| layout_formula(&formula, seed, &half).unwrap().symbols[1].variant > 0)
+        .count();
+    assert!((70..=130).contains(&joined), "{joined}");
+    // Outside 0 to 1, the options are invalid.
+    for share in [-0.1, 1.1, f64::NAN] {
+        let bad = FormulaOptions {
+            joined_t: share,
+            ..Default::default()
+        };
+        assert_eq!(
+            layout_formula(&formula, 0, &bad).unwrap_err(),
+            FormulaError::InvalidOptions
+        );
+    }
+    // A formula without a t is the same at any share.
+    let no_t = row("x + 1");
+    for seed in 0..8 {
+        assert_eq!(
+            layout_formula(&no_t, seed, &FormulaOptions::default()).unwrap(),
+            layout_formula(
+                &no_t,
+                seed,
+                &FormulaOptions {
+                    joined_t: 1.,
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+        );
+    }
+}
+
 /// Heights of the crossings between non-adjacent segments of a pen path.
 fn crossing_heights(path: &[(f64, f64)]) -> Vec<f64> {
     let side = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| {
