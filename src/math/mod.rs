@@ -272,6 +272,12 @@ pub struct FormulaOptions {
     /// Write capital letters with their ornate school forms. Maths and
     /// physics mostly use plain capitals, the default.
     pub ornate_capitals: bool,
+    /// Share of formulas, from 0 to 1, whose t is written with its bar
+    /// joined to its stem in one stroke (`glyphs::joined`). The choice is
+    /// drawn from the seed apart from every other draw, so a formula whose
+    /// t keeps the cursive form is the same as without the option. At 0,
+    /// the default, nothing is drawn and the output is unchanged.
+    pub joined_t: f64,
 }
 
 impl Default for FormulaOptions {
@@ -285,6 +291,7 @@ impl Default for FormulaOptions {
             ductus: Ductus::Seeded,
             script_scale: 0.58,
             ornate_capitals: false,
+            joined_t: 0.,
         }
     }
 }
@@ -499,7 +506,10 @@ pub fn layout_formula(
     seed: u64,
     options: &FormulaOptions,
 ) -> Result<FormulaGesture, FormulaError> {
-    if !options.pen.valid() || !(0.4..=1.0).contains(&options.script_scale) {
+    if !options.pen.valid()
+        || !(0.4..=1.0).contains(&options.script_scale)
+        || !(0.0..=1.0).contains(&options.joined_t)
+    {
         return Err(FormulaError::InvalidOptions);
     }
     let mut numbering = Numbering::default();
@@ -1042,6 +1052,25 @@ impl Layout<'_> {
     }
 
     /// A variant for `key`, chosen once per formula.
+    /// The joined form a formula writes `label` with, if `joined_t` draws
+    /// one: one choice per formula, from its own hash of the seed, so the
+    /// other draws of the layout are unchanged.
+    fn joined(&self, label: &str) -> Option<usize> {
+        let forms = glyphs::joined(label);
+        if self.options.joined_t <= 0. || forms.is_empty() {
+            return None;
+        }
+        let draw = |k: u64| {
+            let mut z = self.seed ^ 0x6a6f_696e_6564_5f74 ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+            z ^= z >> 31;
+            (z >> 11) as f64 / (1u64 << 53) as f64
+        };
+        (draw(1) < self.options.joined_t)
+            .then(|| ((draw(2) * forms.len() as f64) as usize).min(forms.len() - 1))
+    }
+
     fn habit(&mut self, key: &str, count: usize) -> usize {
         if let Some(&variant) = self.habits.get(key) {
             return variant;
@@ -1405,6 +1434,7 @@ impl Layout<'_> {
         let cursive = glyphs::cursive(&label);
         let after = cursive.map_or(&[][..], |_| glyphs::after_cursive(&label));
         let count = fixed.len() + cursive.is_some() as usize + after.len();
+        let joined = self.joined(&label);
         let strokes = if let Some((_, variants)) = glyphs::large(&label) {
             let variant = self.habit(&label, variants.len());
             self.symbols[index as usize].variant = variant as u8;
@@ -1441,10 +1471,13 @@ impl Layout<'_> {
             // Letters and digits with their own variants keep the cursive
             // form after them; forms listed after the cursive one follow it.
             let variant = self.habit(&label, count);
+            // A joined form, numbered after every other variant.
+            let variant = joined.map_or(variant, |j| count + j);
             self.symbols[index as usize].variant = variant as u8;
-            let path = match variant.checked_sub(fixed.len() + 1) {
-                Some(extra) => after.get(extra),
-                None => fixed.get(variant),
+            let path = match (joined, variant.checked_sub(fixed.len() + 1)) {
+                (Some(j), _) => glyphs::joined(&label).get(j),
+                (None, Some(extra)) => after.get(extra),
+                (None, None) => fixed.get(variant),
             };
             match path {
                 Some(path) => {

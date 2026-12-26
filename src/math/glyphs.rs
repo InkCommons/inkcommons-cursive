@@ -355,6 +355,25 @@ pub(super) fn after_cursive(label: &str) -> &'static [Path] {
     }
 }
 
+/// Forms with a bar joined to the stem in one stroke, drawn only with
+/// `FormulaOptions::joined_t`: common school forms that the hands' cursive
+/// letters, which lift the pen before a t bar, never write. Grid: an
+/// x-height is 10 units, the baseline at y = 10, as in `after_cursive`.
+pub(super) fn joined(label: &str) -> &'static [Path] {
+    match label {
+        "t" => &[
+            // The stem from the top down to the baseline, a small turn, back
+            // up along the stem to the bar's height, then the bar to the
+            // right.
+            "3.2 -8 3 7.5 c 3.1 9.6 4.4 10.3 5.4 9.3 c 4.6 6.5 3.8 3 3.5 0 c 5.2 -0.2 7.2 -0.4 9.2 -0.5",
+            // The bar from the left first, up to the top of the stem, then
+            // the stem down to the baseline and its exit to the right.
+            "0.2 0.2 c 2.6 0 5 -0.3 7 -0.5 c 5.6 -2.6 4.4 -5.6 3.8 -8 3.3 7.4 c 3.5 9.6 5.4 10.4 8 8.6",
+        ],
+        _ => &[],
+    }
+}
+
 /// A negated relation and the relation it strikes through: the glyph of
 /// the relation, then a slash.
 pub(super) fn negated(label: &str) -> Option<&'static str> {
