@@ -111,6 +111,7 @@ impl FontParams {
         let forms = LetterForms {
             hand: self.hand,
             school,
+            unjoined: false,
         };
         let style = FrenchStyle {
             ornate_capitals: if form.ornate {

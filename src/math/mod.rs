@@ -19,7 +19,7 @@ pub use latex::{formula_latex, parse_formula_latex, LatexError};
 use std::collections::HashMap;
 
 use crate::handwriting::{dynamics, plan_latin};
-use crate::school::LetterForms;
+use crate::school::{LeadIn, LetterForms, RForm, SForm, SchoolFeatures, ZForm};
 use crate::{
     CursiveOptions, FrenchHand, FrenchStyle, LayoutError, MarkSchedule, OrnateCapitals, PenPoint,
     Writer,
@@ -51,6 +51,10 @@ const SEMICOLON_SPACE: f64 = 0.2;
 const COMMA_SPACE: f64 = 0.55;
 /// Room on each side of a word of running text (`n \text{ pair}`).
 const WORD_SPACE: f64 = 0.6;
+/// Extra room between a value and its unit (`0,25 s`, `6 V`), in
+/// x-heights: a clear space, wider than between digits, a little narrower
+/// than around a relation.
+const UNIT_SPACE: f64 = 0.55;
 /// Extra room inside a pair of delimiters, in x-heights.
 const DELIMITER_INSIDE: f64 = -0.13;
 /// Clearance between the top of a base and the baseline of its
@@ -278,6 +282,12 @@ pub struct FormulaOptions {
     /// t keeps the cursive form is the same as without the option. At 0,
     /// the default, nothing is drawn and the output is unchanged.
     pub joined_t: f64,
+    /// Share of formulas, from 0 to 1, whose ≤ and ≥ (and ≰, ≱) are the
+    /// straight forms with a horizontal bar instead of the slanted ⩽ and ⩾
+    /// of school maths (`glyphs::straight`). One choice per formula, drawn
+    /// from the seed apart from every other draw, as for `joined_t`. At 0,
+    /// the default, every ≤ and ≥ is slanted.
+    pub straight_leq: f64,
 }
 
 impl Default for FormulaOptions {
@@ -292,6 +302,7 @@ impl Default for FormulaOptions {
             script_scale: 0.58,
             ornate_capitals: false,
             joined_t: 0.,
+            straight_leq: 0.,
         }
     }
 }
@@ -477,6 +488,18 @@ pub fn text_word(label: &str) -> Option<&str> {
         .then_some(word)
 }
 
+/// The letter of a unit form, `\mathrm{s}` → `s`: a Latin letter, `\mu`
+/// or `\Omega` set as a unit after a number. The LaTeX reader writes the
+/// units it finds this way (`parse_formula_latex`). The layout leaves a
+/// space before a run of units and writes their Latin letters upright and
+/// unjoined; the symbol keeps the letter's label (`formula_truth`).
+fn unit_letter(form: &str) -> Option<&str> {
+    let letter = form.strip_prefix("\\mathrm{")?.strip_suffix('}')?;
+    ((letter.len() == 1 && letter.as_bytes()[0].is_ascii_alphabetic())
+        || matches!(letter, "\\mu" | "\\Omega"))
+    .then_some(letter)
+}
+
 /// Every label the layout accepts in a tree: `formula_labels` and the
 /// variant forms and extra Greek letters it can draw.
 pub fn formula_forms() -> impl Iterator<Item = &'static str> {
@@ -484,7 +507,8 @@ pub fn formula_forms() -> impl Iterator<Item = &'static str> {
 }
 
 /// The label a symbol drawn as `form` gets in the output: the vocabulary v1
-/// letter for a variant form (`\varphi` → `\phi`), else `form` itself.
+/// letter for a variant form (`\varphi` → `\phi`) or a unit
+/// (`\mathrm{s}` → `s`), else `form` itself.
 pub fn formula_truth(form: &str) -> &str {
     match form {
         "\\varepsilon" => "\\epsilon",
@@ -495,7 +519,8 @@ pub fn formula_truth(form: &str) -> &str {
         "\\varsigma" => "\\sigma",
         // ο is an o, written round and on its own.
         "\\omicron" => "o",
-        other => other,
+        // A unit is labelled as its letter: `\mathrm{s}` → `s`.
+        other => unit_letter(other).unwrap_or(other),
     }
 }
 
@@ -509,6 +534,7 @@ pub fn layout_formula(
     if !options.pen.valid()
         || !(0.4..=1.0).contains(&options.script_scale)
         || !(0.0..=1.0).contains(&options.joined_t)
+        || !(0.0..=1.0).contains(&options.straight_leq)
     {
         return Err(FormulaError::InvalidOptions);
     }
@@ -719,7 +745,9 @@ impl Numbering {
             FormulaNode::Symbol { label, sub, sup } => {
                 if label == "\\sqrt"
                     || is_accent(label)
-                    || !(formula_forms().any(|l| l == label) || text_word(label).is_some())
+                    || !(formula_forms().any(|l| l == label)
+                        || text_word(label).is_some()
+                        || unit_letter(label).is_some())
                 {
                     return Err(FormulaError::UnsupportedSymbol(label.clone()));
                 }
@@ -1051,26 +1079,37 @@ impl Layout<'_> {
         self.noise() * amount * self.options.pen.variation
     }
 
-    /// A variant for `key`, chosen once per formula.
-    /// The joined form a formula writes `label` with, if `joined_t` draws
-    /// one: one choice per formula, from its own hash of the seed, so the
-    /// other draws of the layout are unchanged.
-    fn joined(&self, label: &str) -> Option<usize> {
-        let forms = glyphs::joined(label);
-        if self.options.joined_t <= 0. || forms.is_empty() {
+    /// The forms of `label` drawn only with an option share: the joined t
+    /// (`joined_t`) and the straight ≤ and ≥ (`straight_leq`), with that
+    /// share and the salt of its draw.
+    fn optional_forms(&self, label: &str) -> (&'static [glyphs::Path], f64, u64) {
+        let joined = glyphs::joined(label);
+        if !joined.is_empty() {
+            return (joined, self.options.joined_t, 0x6a6f_696e_6564_5f74);
+        }
+        let straight = glyphs::straight(label);
+        (straight, self.options.straight_leq, 0x7374_7261_6967_6874)
+    }
+
+    /// The optional form a formula writes `label` with, if its share draws
+    /// one (`optional_forms`): one choice per formula, from its own hash of
+    /// the seed, so the other draws of the layout are unchanged.
+    fn optional(&self, label: &str) -> Option<usize> {
+        let (forms, share, salt) = self.optional_forms(label);
+        if share <= 0. || forms.is_empty() {
             return None;
         }
         let draw = |k: u64| {
-            let mut z = self.seed ^ 0x6a6f_696e_6564_5f74 ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            let mut z = self.seed ^ salt ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15);
             z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
             z ^= z >> 31;
             (z >> 11) as f64 / (1u64 << 53) as f64
         };
-        (draw(1) < self.options.joined_t)
-            .then(|| ((draw(2) * forms.len() as f64) as usize).min(forms.len() - 1))
+        (draw(1) < share).then(|| ((draw(2) * forms.len() as f64) as usize).min(forms.len() - 1))
     }
 
+    /// A variant for `key`, chosen once per formula.
     fn habit(&mut self, key: &str, count: usize) -> usize {
         if let Some(&variant) = self.habits.get(key) {
             return variant;
@@ -1240,6 +1279,25 @@ impl Layout<'_> {
         let after_comma: Vec<bool> = (0..nodes.len())
             .map(|i| i > 0 && plain(i - 1) == Some(",") && !(i > 1 && digit(i - 2) && digit(i)))
             .collect();
+        // A space between a value and its units: before the first unit of
+        // a run, not between units joined by `/`, `.` or `\cdot`.
+        let units: Vec<bool> = nodes
+            .iter()
+            .map(|node| match node {
+                Numbered::Symbol { index, .. } => {
+                    unit_letter(&self.forms[*index as usize]).is_some()
+                }
+                _ => false,
+            })
+            .collect();
+        let unit_space: Vec<bool> = (0..nodes.len())
+            .map(|i| {
+                units[i]
+                    && i > 0
+                    && !units[i - 1]
+                    && !matches!(symbol(i - 1), Some("/" | "." | "\\cdot"))
+            })
+            .collect();
         let mut row: Option<Ink> = None;
         let mut previous_wide = 0.;
         let mut previous_open = false;
@@ -1289,6 +1347,9 @@ impl Layout<'_> {
             }
             if function_space[i] {
                 gap += FUNCTION_SPACE * H * scale;
+            }
+            if unit_space[i] {
+                gap += UNIT_SPACE * H * scale;
             }
             // A matrix keeps clear of its brackets.
             let matrix = matches!(node, Numbered::Matrix { .. });
@@ -1424,8 +1485,19 @@ impl Layout<'_> {
     /// The ink of one fixed-size symbol at `scale`.
     fn glyph(&mut self, index: u32, scale: f64) -> Result<Ink, FormulaError> {
         // The drawn form: `\\varphi` for a φ labelled `\\phi`.
-        let label = self.forms[index as usize].clone();
+        let form = self.forms[index as usize].clone();
+        // A unit is drawn as its letter: µ and Ω as everywhere, a Latin
+        // letter upright and unjoined, in the hand's print form.
+        let unit = unit_letter(&form).is_some();
+        let label = unit_letter(&form).map_or(form.clone(), str::to_string);
         let size = scale * (1. + self.jitter(0.05));
+        if unit && label.len() == 1 {
+            let mut strokes = self.letters(&label, size, true)?;
+            if label.as_bytes()[0].is_ascii_uppercase() {
+                capital_height(&mut strokes, CAPITAL * size);
+            }
+            return Ok(Ink::new(index, strokes));
+        }
         // ⊄, ≰…: the relation's glyph, struck through below.
         let struck = glyphs::negated(&label);
         let fixed = glyphs::fixed(struck.unwrap_or(&label))
@@ -1434,7 +1506,9 @@ impl Layout<'_> {
         let cursive = glyphs::cursive(&label);
         let after = cursive.map_or(&[][..], |_| glyphs::after_cursive(&label));
         let count = fixed.len() + cursive.is_some() as usize + after.len();
-        let joined = self.joined(&label);
+        // ≰ and ≱ take the optional form of ≤ and ≥.
+        let optional_label = struck.unwrap_or(&label);
+        let optional = self.optional(optional_label);
         let strokes = if let Some((_, variants)) = glyphs::large(&label) {
             let variant = self.habit(&label, variants.len());
             self.symbols[index as usize].variant = variant as u8;
@@ -1471,11 +1545,11 @@ impl Layout<'_> {
             // Letters and digits with their own variants keep the cursive
             // form after them; forms listed after the cursive one follow it.
             let variant = self.habit(&label, count);
-            // A joined form, numbered after every other variant.
-            let variant = joined.map_or(variant, |j| count + j);
+            // An optional form, numbered after every other variant.
+            let variant = optional.map_or(variant, |j| count + j);
             self.symbols[index as usize].variant = variant as u8;
-            let path = match (joined, variant.checked_sub(fixed.len() + 1)) {
-                (Some(j), _) => glyphs::joined(&label).get(j),
+            let path = match (optional, variant.checked_sub(fixed.len() + 1)) {
+                (Some(j), _) => self.optional_forms(optional_label).0.get(j),
                 (None, Some(extra)) => after.get(extra),
                 (None, None) => fixed.get(variant),
             };
@@ -1507,7 +1581,7 @@ impl Layout<'_> {
                     strokes
                 }
                 None => {
-                    let mut strokes = self.cursive(cursive.expect("counted"), size)?;
+                    let mut strokes = self.letters(cursive.expect("counted"), size, false)?;
                     if label.len() == 1 && label.as_bytes()[0].is_ascii_uppercase() {
                         capital_height(&mut strokes, CAPITAL * size);
                     } else if label.len() == 1 && label.as_bytes()[0].is_ascii_digit() {
@@ -1522,18 +1596,33 @@ impl Layout<'_> {
         Ok(Ink::new(index, strokes))
     }
 
-    fn cursive(&mut self, text: &str, size: f64) -> Result<Vec<Vec<(f64, f64)>>, FormulaError> {
+    /// `text` in the hand's cursive, or with `print` in its print form:
+    /// upright, without a lead-in, loops or joins (`print_forms`).
+    fn letters(
+        &mut self,
+        text: &str,
+        size: f64,
+        print: bool,
+    ) -> Result<Vec<Vec<(f64, f64)>>, FormulaError> {
         // The same text gets the same shape throughout a formula.
         let seed = text
             .bytes()
             .fold(self.seed ^ 0xcbf2_9ce4_8422_2325, |h, b| {
                 (h ^ b as u64).wrapping_mul(0x0100_0000_01b3)
             });
-        let forms = LetterForms::from(self.options.hand);
+        let (forms, pen) = if print {
+            let pen = CursiveOptions {
+                slant: 0.,
+                ..self.options.pen
+            };
+            (print_forms(self.options.hand), pen)
+        } else {
+            (LetterForms::from(self.options.hand), self.options.pen)
+        };
         let gesture = plan_latin(
             text,
             seed,
-            &self.options.pen,
+            &pen,
             &FrenchStyle {
                 ornate_capitals: if self.options.ornate_capitals {
                     OrnateCapitals::Always
@@ -1904,6 +1993,36 @@ fn default_share(form: &str) -> Option<f64> {
         // Most writers draw a vector's arrow as soon as its letters.
         ARROWS_LATE => Some(0.75),
         _ => None,
+    }
+}
+
+/// The print form of a hand's letters, for units: its school features
+/// (the École ones for a hand without them) with no lead-in, no loops
+/// above or below the body, the print r, s and z, plain capitals, no slant
+/// and no exit stroke after the letter.
+fn print_forms(hand: FrenchHand) -> LetterForms {
+    let base = hand.school_features().unwrap_or_default();
+    LetterForms {
+        hand,
+        school: Some(SchoolFeatures {
+            lead_in: LeadIn::None,
+            no_lead_in_before: "",
+            mid_height_joins: false,
+            eyelets: false,
+            upper_loops: false,
+            broken_upper_loops: false,
+            lower_loops: false,
+            lower_hook: true,
+            r_form: RForm::Script,
+            s_form: SForm::Script,
+            z_form: ZForm::Script,
+            lift_before_rounds: false,
+            join_capitals: false,
+            print_capitals: true,
+            slant: 0.,
+            ..base
+        }),
+        unjoined: true,
     }
 }
 

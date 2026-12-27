@@ -807,6 +807,7 @@ pub fn layout_school_styled(
     let forms = LetterForms {
         hand: FrenchHand::Ecole,
         school: Some(*features),
+        unjoined: false,
     };
     let (mut ink, _) = plan_styled(
         text, seed, options, style, &forms, writer, schedule, profile,

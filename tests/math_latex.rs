@@ -1,6 +1,6 @@
 use inkcommons_cursive::{
-    formula_latex, layout_formula, layout_formula_latex, parse_formula_latex, FormulaError,
-    FormulaNode, FormulaOptions, LatexError,
+    formula_latex, formula_truth, layout_formula, layout_formula_latex, parse_formula_latex,
+    FormulaError, FormulaNode, FormulaOptions, LatexError,
 };
 
 /// Canonical LaTeX of the maths recogniser: read and written back unchanged.
@@ -290,4 +290,54 @@ fn text_words_and_ell() {
         parse_formula_latex("\\text{a1}"),
         Err(LatexError::Unsupported { .. })
     ));
+}
+
+#[test]
+fn units_after_a_number_keep_their_letters_as_labels() {
+    let cases = [
+        ("t = 0{,}25\\,\\mathrm{s}", "t = 0 , 2 5 s", 1),
+        ("t=0{,}25~s", "t = 0 , 2 5 s", 1),
+        ("v = 25\\,\\mathrm{m}/\\mathrm{s}", "v = 2 5 m / s", 2),
+        (
+            "g = 9{,}8\\,\\mathrm{m.s^{-2}}",
+            "g = 9 , 8 m . s ^ { - 2 }",
+            2,
+        ),
+        (
+            "c = 3 \\times 10^{8}\\,\\mathrm{m}\\cdot\\mathrm{s}^{-1}",
+            "c = 3 \\times 1 0 ^ { 8 } m \\cdot s ^ { - 1 }",
+            2,
+        ),
+        ("R = 70\\,\\Omega", "R = 7 0 \\Omega", 1),
+        ("d = 3\\,\\mathrm{km}", "d = 3 k m", 2),
+        (
+            "v = 25\\,\\mathrm{m}/\\mathrm{s} \\approx 90\\,\\mathrm{km}/\\mathrm{h}",
+            "v = 2 5 m / s \\approx 9 0 k m / h",
+            5,
+        ),
+    ];
+    for (source, canonical, units) in cases {
+        let row = parse_formula_latex(source).unwrap();
+        assert_eq!(formula_latex(&row), canonical, "{source}");
+        let marked = row
+            .iter()
+            .filter(|n| matches!(n, FormulaNode::Symbol { label, .. } if label.starts_with("\\mathrm{")))
+            .count();
+        assert_eq!(marked, units, "{source}");
+        // The gesture's labels are the canonical tokens.
+        let gesture = layout_formula(&row, 7, &FormulaOptions::default()).unwrap();
+        let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+        let tokens: Vec<&str> = canonical
+            .split(' ')
+            .filter(|t| !matches!(*t, "^" | "{" | "}"))
+            .collect();
+        assert_eq!(labels, tokens, "{source}");
+    }
+    assert_eq!(formula_truth("\\mathrm{s}"), "s");
+    assert_eq!(formula_truth("\\mathrm{\\Omega}"), "\\Omega");
+    // A tie elsewhere is still nothing to write.
+    assert_eq!(
+        parse_formula_latex("x^~2").unwrap(),
+        parse_formula_latex("x^2").unwrap()
+    );
 }
