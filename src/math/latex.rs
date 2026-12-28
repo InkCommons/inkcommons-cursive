@@ -7,8 +7,14 @@
 //! of the maths vocabulary v1 (`\le`, `\leqslant` → `\leq`), so a formula
 //! is always written with one form per symbol. Spacing commands, `\left`,
 //! `\right` and font commands are dropped: the layout spaces symbols itself.
+//! A space between a number and the units that end a row (`0{,}25\,\mathrm{s}`)
+//! marks those units (`mark_units`), so the layout can space them and write
+//! them upright; their labels stay their letters.
 
-use super::{formula_forms, formula_labels, formula_truth, is_accent, text_word, FormulaNode};
+use super::{
+    extra_spacing, formula_forms, formula_labels, formula_truth, is_accent, is_integral, text_word,
+    FormulaNode, RELATION_SPACE,
+};
 
 /// Why a LaTeX source could not become a layout tree. `at` is a byte offset
 /// in the source.
@@ -37,6 +43,8 @@ enum Token {
     Sub,
     /// `&`, between the cells of a matrix row.
     Cell,
+    /// `~`, a non-breaking space.
+    Tie,
     Command(String),
     Char(char),
     /// The raw argument of `\text{…}` (or `\textrm`, `\mbox`…): words.
@@ -55,7 +63,7 @@ fn tokens(source: &str) -> Result<Vec<(usize, Token)>, LatexError> {
             ']' => Token::CloseBracket,
             '^' => Token::Sup,
             '_' => Token::Sub,
-            '~' => continue,
+            '~' => Token::Tie,
             '&' => Token::Cell,
             '\\' => {
                 let mut name = String::new();
@@ -211,6 +219,97 @@ fn ignored(name: &str) -> bool {
             | "middle"
             | "\\"
     )
+}
+
+/// A space a source may put between a value and its unit: `\,`, `\:`,
+/// `\;`, `\ ` or `~`. Wider spaces (`\quad`) separate clauses.
+fn unit_space(token: &Token) -> bool {
+    match token {
+        Token::Tie => true,
+        Token::Command(name) => matches!(name.as_str(), "," | ":" | ";" | " "),
+        _ => false,
+    }
+}
+
+/// A number, as a unit follows it: a digit, with a power of ten
+/// (`10^{-3}`) but not a degree sign.
+fn is_number(node: &FormulaNode) -> bool {
+    match node {
+        FormulaNode::Symbol {
+            label,
+            sub: None,
+            sup,
+        } => {
+            label.len() == 1
+                && label.as_bytes()[0].is_ascii_digit()
+                && !sup.as_deref().is_some_and(
+                    |sup| matches!(sup, [FormulaNode::Symbol { label, .. }] if label == "\\circ"),
+                )
+        }
+        _ => false,
+    }
+}
+
+/// Mark the units of a row: after a number and a space (`unit_space`),
+/// one-letter units (Latin letters, µ, Ω), each with an optional power,
+/// side by side or joined by `/`, `.` or `\cdot`, up to the end of the row
+/// or a relation: `0{,}25\,\mathrm{s}`, `25\,\mathrm{m}/\mathrm{s}`,
+/// `9{,}8\,\mathrm{m.s^{-2}}`. Their labels become unit forms
+/// (`\mathrm{s}`), labelled as their letters: the canonical LaTeX keeps
+/// `s`. `starts` are the indices that follow such spaces. A row with an
+/// integral sign before the run keeps its letters: `3\,dx` is a
+/// differential.
+fn mark_units(row: &mut [FormulaNode], starts: &[usize]) {
+    let letter = |node: &FormulaNode| match node {
+        FormulaNode::Symbol {
+            label, sub: None, ..
+        } => {
+            (label.len() == 1 && label.as_bytes()[0].is_ascii_alphabetic())
+                || matches!(label.as_str(), "\\mu" | "\\Omega")
+        }
+        _ => false,
+    };
+    let joiner = |node: &FormulaNode| {
+        matches!(node, FormulaNode::Symbol { label, sub: None, sup: None }
+            if matches!(label.as_str(), "/" | "." | "\\cdot"))
+    };
+    let relation = |node: &FormulaNode| match node {
+        FormulaNode::Symbol { label, .. } => extra_spacing(label) == RELATION_SPACE,
+        _ => false,
+    };
+    for &start in starts {
+        // A degree sign added after the space: `20\,^{\circ}\mathrm{C}`.
+        if !is_number(&row[start - 1]) {
+            continue;
+        }
+        let integral = row[..start]
+            .iter()
+            .any(|n| matches!(n, FormulaNode::Symbol { label, .. } if is_integral(label)));
+        let end = row[start..]
+            .iter()
+            .position(relation)
+            .map_or(row.len(), |i| start + i);
+        let run = &row[start..end];
+        // Letters, with one joiner at most between two of them.
+        let valid = !integral
+            && run.first().is_some_and(letter)
+            && run.last().is_some_and(letter)
+            && run.iter().all(|n| letter(n) || joiner(n))
+            && run.windows(2).all(|w| letter(&w[0]) || letter(&w[1]));
+        if !valid {
+            continue;
+        }
+        for node in &mut row[start..end] {
+            match node {
+                FormulaNode::Symbol { label, .. }
+                    if !matches!(label.as_str(), "/" | "." | "\\cdot") =>
+                {
+                    *label = format!("\\mathrm{{{label}}}");
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Font and operator-name commands whose argument is written as is.
@@ -484,6 +583,8 @@ impl Parser {
             return Err(LatexError::TooLarge);
         }
         let mut row: Vec<FormulaNode> = Vec::new();
+        // Where a space after a number puts what follows: maybe units.
+        let mut unit_starts: Vec<usize> = Vec::new();
         loop {
             match self.peek() {
                 None | Some(Token::Close) => break,
@@ -496,6 +597,12 @@ impl Parser {
                 }
                 // Alignment marks outside a matrix: nothing to write.
                 Some(Token::Cell) => self.at += 1,
+                Some(token) if unit_space(token) => {
+                    if row.last().is_some_and(is_number) && unit_starts.last() != Some(&row.len()) {
+                        unit_starts.push(row.len());
+                    }
+                    self.at += 1;
+                }
                 Some(Token::Sup | Token::Sub) => {
                     // Scripts on the last symbol of the row, as in `{x}^2`.
                     let at = self.offset();
@@ -524,6 +631,7 @@ impl Parser {
                 }
             }
         }
+        mark_units(&mut row, &unit_starts);
         pair_norms(&mut row);
         absolute_values(&mut row).map_err(|()| LatexError::Unsupported {
             at: self.offset(),
@@ -564,6 +672,9 @@ impl Parser {
 
     /// A braced group or a single token, as the argument of a command or script.
     fn argument(&mut self, depth: usize) -> Result<Vec<FormulaNode>, LatexError> {
+        while self.peek() == Some(&Token::Tie) {
+            self.at += 1;
+        }
         if self.peek() == Some(&Token::Open) {
             self.at += 1;
             let row = self.row(depth, false)?;
@@ -603,6 +714,7 @@ impl Parser {
                 }
                 Ok(words)
             }
+            Token::Tie => Ok(Vec::new()),
             Token::OpenBracket => Ok(vec![FormulaNode::symbol("[")]),
             Token::CloseBracket => Ok(vec![FormulaNode::symbol("]")]),
             Token::Command(name) if ignored(&name) => {

@@ -213,6 +213,9 @@ impl SchoolFeatures {
 pub(crate) struct LetterForms {
     pub hand: FrenchHand,
     pub school: Option<SchoolFeatures>,
+    /// Letters standing on their own, as a formula writes units: no exit
+    /// stroke is added after the last letter of a word.
+    pub unjoined: bool,
 }
 
 impl From<FrenchHand> for LetterForms {
@@ -220,6 +223,7 @@ impl From<FrenchHand> for LetterForms {
         Self {
             hand,
             school: hand.school_features(),
+            unjoined: false,
         }
     }
 }

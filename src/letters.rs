@@ -1347,6 +1347,7 @@ pub(crate) fn glyph(
     };
     accents(ch, center, up, &mut marks)?;
     if extend
+        && !forms.unjoined
         && !(mid && ch.is_lowercase())
         && terminal
         && !high(ch)

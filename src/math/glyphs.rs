@@ -62,15 +62,12 @@ pub(super) fn fixed(label: &str) -> Option<(f64, &'static [Path])> {
         ),
         "<" => (9., &["9 0 0 5 9 10"]),
         ">" => (9., &["0 0 9 5 0 10"]),
-        // A horizontal bar or a bar parallel to the lower arm.
-        "\\leq" => (
-            10.,
-            &["10 -2 0 3 10 8;0 11 10 11", "10 -3 0 1.5 10 6;0 5.5 10 10"],
-        ),
-        "\\geq" => (
-            10.,
-            &["0 -2 10 3 0 8;0 11 10 11", "0 -3 10 1.5 0 6;0 10 10 5.5"],
-        ),
+        // The slanted ⩽ and ⩾ of school maths: the angle, then a bar
+        // parallel to its lower arm. The straight ≤ and ≥, with a
+        // horizontal bar, are drawn only with `FormulaOptions::straight_leq`
+        // (`straight`).
+        "\\leq" => (10., &["10 -3 0 1.5 10 6;0 5.5 10 10"]),
+        "\\geq" => (10., &["0 -3 10 1.5 0 6;0 10 10 5.5"]),
         "\\approx" => (
             10.,
             &["0 4 q 2.5 1 5 4 q 7.5 7 10 4;0 8 q 2.5 5 5 8 q 7.5 11 10 8"],
@@ -370,6 +367,17 @@ pub(super) fn joined(label: &str) -> &'static [Path] {
             // the stem down to the baseline and its exit to the right.
             "0.2 0.2 c 2.6 0 5 -0.3 7 -0.5 c 5.6 -2.6 4.4 -5.6 3.8 -8 3.3 7.4 c 3.5 9.6 5.4 10.4 8 8.6",
         ],
+        _ => &[],
+    }
+}
+
+/// The straight ≤ and ≥, the angle then a horizontal bar under it, drawn
+/// only with `FormulaOptions::straight_leq`: the slanted ⩽ and ⩾ of
+/// `fixed` are the school form. Grid as in `fixed`.
+pub(super) fn straight(label: &str) -> &'static [Path] {
+    match label {
+        "\\leq" => &["10 -2 0 3 10 8;0 11 10 11"],
+        "\\geq" => &["0 -2 10 3 0 8;0 11 10 11"],
         _ => &[],
     }
 }

@@ -2148,3 +2148,242 @@ fn some_writers_add_the_vector_arrows_last() {
     let plus = gesture.points.iter().position(|p| p.letter == 2).unwrap();
     assert!(first_mark < plus);
 }
+
+/// Slope (dy/dx) of the line through the ends of a stroke.
+fn slope(stroke: &[(f64, f64)]) -> f64 {
+    let (a, b) = (stroke[0], stroke[stroke.len() - 1]);
+    (b.1 - a.1) / (b.0 - a.0)
+}
+
+#[test]
+fn leq_and_geq_are_the_slanted_school_forms() {
+    // ⩽ and ⩾ in every spelling: the same label, the same strokes.
+    for hand in FrenchHand::ALL {
+        for ductus in [Ductus::Default, Ductus::Seeded] {
+            let options = FormulaOptions {
+                hand,
+                ductus,
+                ..Default::default()
+            };
+            for seed in 0..6 {
+                for (spellings, label) in [
+                    (["\\leqslant", "\\leq", "\\le", "⩽", "≤"], "\\leq"),
+                    (["\\geqslant", "\\geq", "\\ge", "⩾", "≥"], "\\geq"),
+                ] {
+                    let gestures: Vec<FormulaGesture> = spellings
+                        .iter()
+                        .map(|r| layout_formula_latex(&format!("a {r} b"), seed, &options).unwrap())
+                        .collect();
+                    for gesture in &gestures[1..] {
+                        assert_eq!(gesture, &gestures[0], "{hand:?} {label} seed {seed}");
+                    }
+                    let gesture = &gestures[0];
+                    assert_eq!(gesture.symbols[1].label, label);
+                    assert_eq!(gesture.symbols[1].variant, 0);
+                    // The angle, then a bar parallel to its lower arm:
+                    // down to the right under ⩽, up to the right under ⩾.
+                    let strokes = strokes_of(gesture, 1);
+                    assert_eq!(strokes.len(), 2);
+                    let angle = &strokes[0];
+                    let vertex = (1..angle.len() - 1)
+                        .max_by(|&i, &j| {
+                            let reach = |k: usize| (angle[k].0 - angle[0].0).abs();
+                            reach(i).total_cmp(&reach(j))
+                        })
+                        .unwrap();
+                    let arm = slope(&angle[vertex..]);
+                    let bar = slope(&strokes[1]);
+                    assert!(bar.abs() > 0.25, "{hand:?} {label} seed {seed}: {bar}");
+                    assert!(
+                        (bar - arm).abs() < 0.15,
+                        "{hand:?} {label} seed {seed}: bar {bar}, arm {arm}"
+                    );
+                }
+            }
+        }
+    }
+    // Labels and canonical LaTeX are unchanged.
+    let row = parse_formula_latex("a\\leqslant b\\geqslant c").unwrap();
+    assert_eq!(formula_latex(&row), "a \\leq b \\geq c");
+}
+
+#[test]
+fn straight_leq_and_geq_are_drawn_only_with_their_option() {
+    let formula = parse_formula_latex("0\\leq x\\geq y\\nleq 1").unwrap();
+    let mut straight_seen = 0;
+    for hand in FrenchHand::ALL {
+        for seed in 0..8 {
+            let slanted = FormulaOptions {
+                hand,
+                ..Default::default()
+            };
+            let straight = FormulaOptions {
+                straight_leq: 1.,
+                ..slanted
+            };
+            let before = layout_formula(&formula, seed, &slanted).unwrap();
+            let after = layout_formula(&formula, seed, &straight).unwrap();
+            // ≤, ≥ and ≰ share the writer's form; the labels stay.
+            for i in [1, 3, 5] {
+                assert_eq!(before.symbols[i].variant, 0);
+                assert_eq!(after.symbols[i].variant, 1, "{hand:?} seed {seed}");
+                assert_eq!(after.symbols[i].label, before.symbols[i].label);
+                // A horizontal bar.
+                let bar = slope(&strokes_of(&after, i as u32)[1]);
+                assert!(bar.abs() < 0.1, "{hand:?} seed {seed}: {bar}");
+                straight_seen += 1;
+            }
+            // The other symbols are drawn as without the option.
+            for i in [0, 2, 4, 6] {
+                assert_eq!(strokes_of(&after, i), strokes_of(&before, i));
+            }
+        }
+    }
+    assert!(straight_seen > 0);
+    // A share draws the straight forms for about that share of seeds.
+    let half = FormulaOptions {
+        straight_leq: 0.5,
+        ..Default::default()
+    };
+    let straight = (0..200)
+        .filter(|&seed| layout_formula(&formula, seed, &half).unwrap().symbols[1].variant > 0)
+        .count();
+    assert!((70..=130).contains(&straight), "{straight}");
+    for share in [-0.1, 1.1, f64::NAN] {
+        let bad = FormulaOptions {
+            straight_leq: share,
+            ..Default::default()
+        };
+        assert_eq!(
+            layout_formula(&formula, 0, &bad).unwrap_err(),
+            FormulaError::InvalidOptions
+        );
+    }
+    // A formula without ≤ or ≥ is the same at any share, with a joined t
+    // too.
+    let other = parse_formula_latex("t^2+x<1").unwrap();
+    for seed in 0..8 {
+        for joined_t in [0., 1.] {
+            let options = FormulaOptions {
+                joined_t,
+                ..Default::default()
+            };
+            let straight = FormulaOptions {
+                straight_leq: 1.,
+                ..options
+            };
+            assert_eq!(
+                layout_formula(&other, seed, &options).unwrap(),
+                layout_formula(&other, seed, &straight).unwrap()
+            );
+        }
+    }
+}
+
+/// The horizontal ink gap between symbols `a` and `b`, `b` to the right.
+fn ink_gap(gesture: &FormulaGesture, a: u32, b: u32) -> f64 {
+    bounds(gesture, b).0 - bounds(gesture, a).1
+}
+
+#[test]
+fn a_unit_is_spaced_from_its_value() {
+    for hand in FrenchHand::ALL {
+        for seed in 0..12 {
+            let options = FormulaOptions {
+                hand,
+                ..Default::default()
+            };
+            // t = 0,25 s: symbols t = 0 , 2 5 s.
+            for source in [
+                "t = 0{,}25\\,\\mathrm{s}",
+                "t=0{,}25~s",
+                "t = 0{,}25\\;\\mathrm{s}",
+            ] {
+                let gesture = layout_formula_latex(source, seed, &options).unwrap();
+                let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+                assert_eq!(labels, ["t", "=", "0", ",", "2", "5", "s"]);
+                let digits = ink_gap(&gesture, 4, 5);
+                let unit = ink_gap(&gesture, 5, 6);
+                assert!(
+                    unit > digits + 0.4 * FORMULA_X_HEIGHT,
+                    "{hand:?} seed {seed} {source}: unit {unit}, digits {digits}"
+                );
+            }
+            // v = 25 m/s: a space before the run, none inside it.
+            let gesture =
+                layout_formula_latex("v = 25\\,\\mathrm{m}/\\mathrm{s}", seed, &options).unwrap();
+            let digits = ink_gap(&gesture, 2, 3);
+            assert!(ink_gap(&gesture, 3, 4) > digits + 0.4 * FORMULA_X_HEIGHT);
+            assert!(ink_gap(&gesture, 4, 5) < ink_gap(&gesture, 3, 4));
+            // U = 6 V, against the value written without its space.
+            let spaced = layout_formula_latex("U = 6\\,\\mathrm{V}", seed, &options).unwrap();
+            let plain = layout_formula_latex("U = 6V", seed, &options).unwrap();
+            assert!(ink_gap(&spaced, 2, 3) > ink_gap(&plain, 2, 3) + 0.4 * FORMULA_X_HEIGHT);
+        }
+    }
+}
+
+#[test]
+fn unit_letters_are_upright_and_unjoined() {
+    // The unit m and s against the variables m and s of the same formula:
+    // other strokes, and an m without its lead-in and exit, so narrower.
+    let source = "m s = 2\\,\\mathrm{m}\\mathrm{s}";
+    for hand in FrenchHand::ALL {
+        for seed in 0..8 {
+            let options = FormulaOptions {
+                hand,
+                ..Default::default()
+            };
+            let gesture = layout_formula_latex(source, seed, &options).unwrap();
+            let labels: Vec<&str> = gesture.symbols.iter().map(|s| s.label.as_str()).collect();
+            assert_eq!(labels, ["m", "s", "=", "2", "m", "s"]);
+            let width = |i: u32| {
+                let (x0, x1, _, _) = bounds(&gesture, i);
+                x1 - x0
+            };
+            assert!(
+                width(4) < 0.9 * width(0),
+                "{hand:?} seed {seed}: {} {}",
+                width(4),
+                width(0)
+            );
+            let shape = |i: u32| {
+                let (x0, _, _, _) = bounds(&gesture, i);
+                strokes_of(&gesture, i)
+                    .iter()
+                    .flatten()
+                    .map(|p| ((p.0 - x0) * 1e3).round() as i64)
+                    .collect::<Vec<_>>()
+            };
+            assert_ne!(shape(1), shape(5), "{hand:?} seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn letters_that_are_not_units_get_no_unit_space() {
+    // A letter after a number that does not end the row, a differential,
+    // or a degree sign: written as without the space.
+    let cases = [
+        ("p = \\sqrt{2 m E_{c}}", "p = \\sqrt{2\\,m E_{c}}"),
+        ("2m + 3 = 0", "2\\,m + 3 = 0"),
+        ("2x+1", "2~x+1"),
+        ("\\int_{0}^{1} 3dx", "\\int_{0}^{1} 3\\,dx"),
+        ("x = 2\\quad y = 3", "x = 2\\quad y = 3"),
+        ("20^{\\circ}\\mathrm{C}", "20\\,^{\\circ}\\mathrm{C}"),
+    ];
+    for (plain, spaced) in cases {
+        let row = parse_formula_latex(spaced).unwrap();
+        assert_eq!(row, parse_formula_latex(plain).unwrap(), "{spaced}");
+        for seed in 0..4 {
+            assert_eq!(
+                layout_formula(&row, seed, &FormulaOptions::default()).unwrap(),
+                layout_formula_latex(plain, seed, &FormulaOptions::default()).unwrap(),
+            );
+        }
+    }
+    // 2m + 3 = 0: the m keeps its cursive form and its usual room.
+    let gesture = layout_formula_latex("2m + 3 = 0", 7, &FormulaOptions::default()).unwrap();
+    let tree = layout_formula(&row("2 m + 3 = 0"), 7, &FormulaOptions::default()).unwrap();
+    assert_eq!(gesture, tree);
+}
